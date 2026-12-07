@@ -17,6 +17,7 @@ struct SessionDetailView: View {
     let session: MeetingSession
 
     @StateObject private var player = PlayerModel()
+    @Environment(\.readingStyle) private var style
     @State private var title = ""
     @State private var tab: DetailTab = .transcript
     @State private var transcript: Transcript?
@@ -104,7 +105,7 @@ struct SessionDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 TextField(tr("Title"), text: $title)
-                    .textFieldStyle(.plain).font(Typo.rounded(26, .bold))
+                    .textFieldStyle(.plain).font(style.font(1.75, .bold))
                     .focused($titleFocused)
                     .onSubmit { model.saveTitle(title, for: session) }
                     .onChange(of: titleFocused) { _, focused in

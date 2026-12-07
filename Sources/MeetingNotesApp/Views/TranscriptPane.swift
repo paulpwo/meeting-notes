@@ -123,6 +123,7 @@ struct TranscriptPane: View {
 
 /// One turn: avatar, name, time and text. With word timings the text is a flow of clickable words.
 private struct TurnCard: View {
+    @Environment(\.readingStyle) private var style
     let turn: TranscriptTurn
     let displayName: String
     let color: Color
@@ -139,7 +140,7 @@ private struct TurnCard: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
                     Button(action: onRename) {
-                        Text(verbatim: displayName).font(Typo.rounded(14)).foregroundStyle(color)
+                        Text(verbatim: displayName).font(style.font(0.93, .semibold)).foregroundStyle(color)
                     }
                     .buttonStyle(.plain)
                     .help(tr("Click to rename this speaker"))
@@ -182,7 +183,7 @@ private struct TurnCard: View {
             }
         } else {
             Text(highlighted(turn.text))
-                .font(.system(.body)).lineSpacing(3)
+                .font(style.font()).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -215,6 +216,7 @@ private struct TurnCard: View {
 /// One word of a turn with word timings. The word being spoken is accented, the ones already
 /// spoken stay full strength and the ones to come are slightly softer, so the eye can follow.
 private struct WordView: View {
+    @Environment(\.readingStyle) private var style
     enum State { case normal, spoken, current, upcoming }
     let text: String
     let state: State
@@ -222,7 +224,7 @@ private struct WordView: View {
 
     var body: some View {
         Text(verbatim: text)
-            .font(.body)
+            .font(style.font())
             .foregroundStyle(color)
             .padding(.horizontal, 2)
             .background(background, in: RoundedRectangle(cornerRadius: 4, style: .continuous))

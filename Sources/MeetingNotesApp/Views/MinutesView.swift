@@ -9,6 +9,7 @@ import MeetingNotesCore
 import SwiftUI
 
 struct MinutesView: View {
+    @Environment(\.readingStyle) private var style
     let text: String?
     let isCreating: Bool
     /// The "Crear minuta con IA" action, shown in the empty state.
@@ -22,6 +23,7 @@ struct MinutesView: View {
                         blockView(block)
                     }
                 }
+                .font(style.font())
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .card(padding: 22)
@@ -49,7 +51,7 @@ struct MinutesView: View {
         switch block {
         case .heading(let level, let text):
             Text(inline(text))
-                .font(level == 1 ? .title2.bold() : (level == 2 ? .title3.weight(.semibold) : .headline))
+                .font(style.font(level == 1 ? 1.45 : (level == 2 ? 1.2 : 1.05), level == 1 ? .bold : .semibold))
                 .padding(.top, level == 1 ? 0 : 6)
         case .paragraph(let text):
             Text(inline(text)).fixedSize(horizontal: false, vertical: true)

@@ -54,6 +54,8 @@ extension MeetingSession {
 
 struct MainWindowView: View {
     @ObservedObject var model: AppModel
+    @AppStorage(ReadingStyle.fontKey) private var readingFont = ReadingStyle.defaultFont
+    @AppStorage(ReadingStyle.sizeKey) private var readingSize = ReadingStyle.defaultSize
 
     var body: some View {
         NavigationSplitView {
@@ -72,6 +74,7 @@ struct MainWindowView: View {
             }
         }
         .frame(minWidth: 900, minHeight: 680)
+        .environment(\.readingStyle, ReadingStyle(font: readingFont, size: readingSize))
         .background(WindowConfigurator())
         .alert(tr("Something went wrong"), isPresented: Binding(
             get: { model.errorMessage != nil && !model.isRecording },

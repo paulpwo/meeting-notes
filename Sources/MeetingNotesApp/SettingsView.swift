@@ -11,11 +11,15 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @State private var confirmRemove = false
+    @AppStorage(ReadingStyle.fontKey) private var readingFont = ReadingStyle.defaultFont
+    @AppStorage(ReadingStyle.sizeKey) private var readingSize = ReadingStyle.defaultSize
+    private let families = ReadingStyle.installedFamilies
 
     /// Spanish on purpose: the owner reads it aloud, and the voice print is made from Spanish speech.
     private let passage = tr("voice print passage")
 
     var body: some View {
+        // Same ink background as the main window instead of the system grey form.
         Form {
             Section {
                 Picker(tr("App language"), selection: $model.appLanguage) {
@@ -34,6 +38,7 @@ struct SettingsView: View {
             } header: {
                 Label(tr("Language"), systemImage: "globe")
             }
+            appearance
             Section {
                 TextField(tr("Your name in transcripts"), text: $model.ownerName)
                 Text(verbatim: tr("Used as the label for your voice. Changing it affects meetings processed from now on."))
@@ -93,12 +98,54 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .background(Theme.canvas)
         .frame(width: 540, height: 720)
         .confirmationDialog(tr("Remove the voice print?"), isPresented: $confirmRemove) {
             Button(tr("Remove voice print"), role: .destructive) { model.removeVoicePrint() }
             Button(tr("Cancel"), role: .cancel) {}
         } message: {
             Text(verbatim: tr("Only the voice print file is removed. Your meetings and recordings are not touched."))
+        }
+    }
+
+    /// Settings > Appearance: the reading font (four styles, then every installed family) and the
+    /// text size, with a live preview of a transcript line.
+    private var appearance: some View {
+        Section {
+            Picker(tr("Font"), selection: $readingFont) {
+                Text(verbatim: tr("System")).tag("system")
+                Text(verbatim: tr("Rounded")).tag("rounded")
+                Text(verbatim: tr("Serif")).tag("serif")
+                Text(verbatim: tr("Monospaced")).tag("mono")
+                Divider()
+                ForEach(families, id: \.self) { family in
+                    Text(verbatim: family).tag("family:" + family)
+                }
+            }
+            HStack(spacing: 10) {
+                Text(verbatim: tr("Text size"))
+                Image(systemName: "textformat.size.smaller").foregroundStyle(.secondary)
+                Slider(value: $readingSize, in: ReadingStyle.sizeRange, step: 1)
+                Image(systemName: "textformat.size.larger").foregroundStyle(.secondary)
+                Text(verbatim: "\(Int(readingSize)) pt").monospacedDigit().frame(width: 44, alignment: .trailing)
+            }
+            let style = ReadingStyle(font: readingFont, size: readingSize)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: tr("Meetings")).font(style.font(1.2, .bold))
+                Text(verbatim: tr("This is how the transcript and the minutes will look."))
+                    .font(style.font())
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            Button(tr("Restore defaults")) {
+                readingFont = ReadingStyle.defaultFont
+                readingSize = ReadingStyle.defaultSize
+            }
+            .disabled(readingFont == ReadingStyle.defaultFont && readingSize == ReadingStyle.defaultSize)
+        } header: {
+            Label(tr("Appearance"), systemImage: "textformat")
         }
     }
 

@@ -66,3 +66,47 @@ enum SpeakerPalette {
         return String(first).uppercased()
     }
 }
+
+/// The owner's reading font and size (Settings > Appearance), used by the transcript, the minutes
+/// and the meeting title. Headings scale with the chosen size so the page keeps its proportions.
+struct ReadingStyle: Equatable {
+    static let fontKey = "readingFont"
+    static let sizeKey = "readingSize"
+    static let defaultFont = "system"
+    static let defaultSize: Double = 15
+    static let sizeRange: ClosedRange<Double> = 12...24
+
+    /// "system", "rounded", "serif", "mono" or "family:<installed family name>".
+    var font: String = ReadingStyle.defaultFont
+    var size: Double = ReadingStyle.defaultSize
+
+    func font(_ scale: Double = 1, _ weight: Font.Weight = .regular) -> Font {
+        let points = CGFloat(min(max(size, Self.sizeRange.lowerBound), Self.sizeRange.upperBound) * scale)
+        switch font {
+        case "rounded": return .system(size: points, weight: weight, design: .rounded)
+        case "serif": return .system(size: points, weight: weight, design: .serif)
+        case "mono": return .system(size: points, weight: weight, design: .monospaced)
+        default:
+            if font.hasPrefix("family:") {
+                return Font.custom(String(font.dropFirst("family:".count)), size: points).weight(weight)
+            }
+            return .system(size: points, weight: weight)
+        }
+    }
+
+    /// Installed font families a person would pick (hidden system families left out).
+    static var installedFamilies: [String] {
+        NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }.sorted()
+    }
+}
+
+private struct ReadingStyleKey: EnvironmentKey {
+    static let defaultValue = ReadingStyle()
+}
+
+extension EnvironmentValues {
+    var readingStyle: ReadingStyle {
+        get { self[ReadingStyleKey.self] }
+        set { self[ReadingStyleKey.self] = newValue }
+    }
+}

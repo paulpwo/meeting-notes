@@ -142,3 +142,12 @@
 "No decisions or tasks were found in this meeting." = "No se encontraron decisiones ni tareas en esta reunión.";
 "Meeting on %@" = "Reunión del %@";
 "Meetings" = "Reuniones";
+"Font" = "Fuente";
+"System" = "Sistema";
+"Rounded" = "Redondeada";
+"Serif" = "Serif";
+"Monospaced" = "Monoespaciada";
+"Text size" = "Tamaño del texto";
+"This is how the transcript and the minutes will look." = "Así se verán la transcripción y la minuta.";
+"Restore defaults" = "Restablecer";
+"Appearance" = "Apariencia";

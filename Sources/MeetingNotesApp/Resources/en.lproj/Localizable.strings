@@ -142,3 +142,12 @@
 "No decisions or tasks were found in this meeting." = "No decisions or tasks were found in this meeting.";
 "Meeting on %@" = "Meeting on %@";
 "Meetings" = "Meetings";
+"Font" = "Font";
+"System" = "System";
+"Rounded" = "Rounded";
+"Serif" = "Serif";
+"Monospaced" = "Monospaced";
+"Text size" = "Text size";
+"This is how the transcript and the minutes will look." = "This is how the transcript and the minutes will look.";
+"Restore defaults" = "Restore defaults";
+"Appearance" = "Appearance";
