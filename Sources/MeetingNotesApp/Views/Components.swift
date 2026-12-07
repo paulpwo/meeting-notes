@@ -22,15 +22,15 @@ extension View {
         self.padding(padding)
             .background {
                 RoundedRectangle(cornerRadius: Theme.cornerRadius + 4, style: .continuous)
-                    .fill(Color(nsColor: .controlBackgroundColor))
+                    .fill(Theme.surface)
                     .overlay {
                         if let tint {
                             RoundedRectangle(cornerRadius: Theme.cornerRadius + 4, style: .continuous).fill(tint)
                         }
                     }
                     .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius + 4, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.07)))
-                    .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
+                        .strokeBorder(Theme.hairline))
+                    .shadow(color: .black.opacity(0.10), radius: 10, y: 4)
             }
     }
 }
@@ -93,6 +93,21 @@ struct AccentButtonStyle: ButtonStyle {
             .background(Capsule().fill(Theme.accentGradient))
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
             .shadow(color: Theme.accent.opacity(isEnabled ? 0.25 : 0), radius: 6, y: 2)
+    }
+}
+
+/// The secondary action: a soft capsule on the field color with a hairline, quieter than the accent.
+struct SoftButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(.body, design: .rounded).weight(.medium))
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(Capsule().fill(Theme.field))
+            .overlay(Capsule().strokeBorder(Theme.hairline))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.45)
+            .contentShape(Capsule())
     }
 }
 

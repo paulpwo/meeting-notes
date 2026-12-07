@@ -102,7 +102,7 @@ struct TranscriptPane: View {
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(Color.primary.opacity(0.06), in: Capsule())
+            .background(Theme.field, in: Capsule())
             .frame(maxWidth: 380)
             Spacer()
             Toggle(isOn: $followAudio) {

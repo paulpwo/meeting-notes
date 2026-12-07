@@ -171,7 +171,8 @@ struct DecisionGraphView: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(.regularMaterial, in: Capsule())
+        .background(Theme.surfaceRaised, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.hairline))
     }
 
     private func legendTint(_ kind: InsightsGraph.Kind) -> Color {
@@ -194,7 +195,8 @@ struct DecisionGraphView: View {
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 8).padding(.vertical, 4)
-        .background(.regularMaterial, in: Capsule())
+        .background(Theme.surfaceRaised, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.hairline))
     }
 }
 
@@ -214,7 +216,7 @@ private struct NodeCard: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: node.kind == .person ? 28 : Theme.cornerRadius)
-                    .fill(Color(nsColor: .controlBackgroundColor))
+                    .fill(Theme.surface)
                     .overlay(RoundedRectangle(cornerRadius: node.kind == .person ? 28 : Theme.cornerRadius).fill(tint.opacity(highlighted ? 0.16 : 0.08)))
             )
             .overlay(RoundedRectangle(cornerRadius: node.kind == .person ? 28 : Theme.cornerRadius)

@@ -35,10 +35,13 @@ struct PlayerBar: View {
                 controls
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 64)
-        .padding(.horizontal, 16).padding(.vertical, 8)
-        .background(.regularMaterial)
-        .overlay(alignment: .top) { Divider() }
+        .frame(maxWidth: .infinity, minHeight: 60)
+        .padding(.horizontal, 18).padding(.vertical, 8)
+        // A floating bar: a raised rounded surface with a soft shadow, inset from the window edges.
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.surfaceRaised))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline))
+        .shadow(color: .black.opacity(0.22), radius: 18, y: 6)
+        .padding(.horizontal, 20).padding(.bottom, 14).padding(.top, 4)
         .background(WindowEventMonitor.spaceBar(isReady: { player.state == .ready }) { player.togglePlay() })
     }
 

@@ -42,17 +42,19 @@ struct SessionDetailView: View {
             VStack(alignment: .leading, spacing: 12) {
                 header
                 actions
-                Picker("", selection: $tab) {
-                    Text(verbatim: tr("Transcript")).tag(DetailTab.transcript)
-                    Text(verbatim: tr("Minutes")).tag(DetailTab.minutes)
-                    Text(verbatim: tr("Decisions map")).tag(DetailTab.map)
-                }
-                .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 440)
+                TabStrip(selection: $tab, items: [
+                    (.transcript, tr("Transcript"), "text.bubble"),
+                    (.minutes, tr("Minutes"), "doc.text"),
+                    (.map, tr("Decisions map"), "point.3.connected.trianglepath.dotted"),
+                ])
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 10)
+            .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 6)
             PlayerBar(player: player, transcript: transcript) { Task { await loadAudio() } }
         }
+        // A comfortable reading column on wide screens, centered in the window.
+        .frame(maxWidth: 1120)
+        .frame(maxWidth: .infinity)
         .onAppear { title = session.displayTitle }
         .onDisappear { player.stop() }
         .task(id: reloadKey) {
@@ -134,7 +136,14 @@ struct SessionDetailView: View {
                     .font(.caption).foregroundStyle(.red)
             }
         }
-        .card(padding: 16, tint: Theme.accent.opacity(0.04))
+        .card(padding: 18)
+        .overlay(alignment: .topTrailing) {
+            // A soft glow of the accent in the corner of the header: warmth without a loud banner.
+            Circle().fill(Theme.accentGradient).frame(width: 220, height: 220)
+                .blur(radius: 90).opacity(0.18).offset(x: 40, y: -90)
+                .allowsHitTesting(false)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius + 4, style: .continuous))
     }
 
     /// The talk-time bar and, under it, one chip per participant with their share of the talking.
@@ -183,7 +192,7 @@ struct SessionDetailView: View {
             Button { model.process(session) } label: {
                 Label(processed ? tr("Process again") : tr("Process"), systemImage: "waveform.badge.magnifyingglass")
             }
-            .controlSize(.large)
+            .buttonStyle(SoftButtonStyle())
             .disabled(!model.canProcess(session))
             .help(tr("Turns the recording into text on this Mac. Nothing leaves your computer."))
 
@@ -259,5 +268,39 @@ struct SessionDetailView: View {
                 }
             }
         }
+    }
+}
+
+/// The tabs of a meeting: a soft track with the selected tab raised on it, icon and label.
+private struct TabStrip: View {
+    @Binding var selection: DetailTab
+    let items: [(DetailTab, String, String)]
+    @Namespace private var glide
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items, id: \.0) { tab, title, symbol in
+                let selected = selection == tab
+                Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { selection = tab } } label: {
+                    Label(title, systemImage: symbol)
+                        .font(.system(size: 13, weight: selected ? .semibold : .medium, design: .rounded))
+                        .foregroundStyle(selected ? Color.primary : Theme.textMuted)
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .background {
+                            if selected {
+                                Capsule().fill(Theme.surfaceRaised)
+                                    .overlay(Capsule().strokeBorder(Theme.hairline))
+                                    .shadow(color: .black.opacity(0.15), radius: 4, y: 1)
+                                    .matchedGeometryEffect(id: "tab", in: glide)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+        .padding(3)
+        .background(Theme.field, in: Capsule())
     }
 }
