@@ -173,10 +173,14 @@ public struct Transcript: Codable, Sendable, Equatable {
     /// Labels in order of first appearance.
     public var speakers: [String]
     public var turns: [TranscriptTurn]
+    /// The speech recognition engine that produced the words ("nemotron" or "parakeet"). Absent in
+    /// transcripts written before engines were selectable (they came from Parakeet v3).
+    public var asrEngine: String?
 
-    public init(speakers: [String], turns: [TranscriptTurn]) {
+    public init(speakers: [String], turns: [TranscriptTurn], asrEngine: String? = nil) {
         self.speakers = speakers
         self.turns = turns
+        self.asrEngine = asrEngine
     }
 }
 
@@ -228,10 +232,14 @@ public struct ProcessingOptions: Sendable {
     public var labels: SpeakerLabels
     /// nil: every word of the microphone is the owner's (no voice print enrolled).
     public var ownerVoice: (any OwnerVoiceMatching)?
+    /// Engine for this run only; nil uses the active engine chosen in Settings.
+    public var asrEngine: AsrEngine?
 
-    public init(labels: SpeakerLabels = SpeakerLabels(), ownerVoice: (any OwnerVoiceMatching)? = nil) {
+    public init(labels: SpeakerLabels = SpeakerLabels(), ownerVoice: (any OwnerVoiceMatching)? = nil,
+                asrEngine: AsrEngine? = nil) {
         self.labels = labels
         self.ownerVoice = ownerVoice
+        self.asrEngine = asrEngine
     }
 }
 
@@ -302,11 +310,17 @@ public enum MeetingNotesError: Error, Equatable, LocalizedError {
     case audioFailed(String)
     case processingFailed(String)
     case notFound(String)
+    /// No speech recognition model is downloaded (or the requested one is not): the app shows
+    /// "download a model in Settings".
+    case noModelDownloaded(String)
+    /// A model cannot be deleted while a transcription is using it.
+    case modelInUse(String)
 
     public var errorDescription: String? {
         switch self {
         case .notImplemented(let s), .permissionDenied(let s), .deviceUnavailable(let s),
-             .audioFailed(let s), .processingFailed(let s), .notFound(let s):
+             .audioFailed(let s), .processingFailed(let s), .notFound(let s),
+             .noModelDownloaded(let s), .modelInUse(let s):
             return s
         }
     }
