@@ -28,6 +28,7 @@ jobs:
   release:
     runs-on: macos-26
     env:
+      BUILD_NUMBER: ${{ github.run_number }}
       DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
       DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
       NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
@@ -85,8 +86,6 @@ jobs:
 
       - name: Build the app
         if: env.SKIP != '1'
-        env:
-          BUILD_NUMBER: ${{ github.run_number }}
         run: |
           if [ -z "${SIGN_IDENTITY:-}" ]; then export SIGN_IDENTITY=-; fi
           export APP_VERSION="$TAG"
@@ -116,6 +115,47 @@ jobs:
           for bundle in "$BIN"/*.bundle; do [ -e "$bundle" ] && cp -R "$bundle" "$STAGE/"; done
           tar -czf "dist/meeting-notes-cli-$VERSION-macos-arm64.tar.gz" -C "$STAGE" .
 
+      - name: Release notes and appcast
+        if: env.SKIP != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          VERSION="${TAG#v}"
+          ZIP="MeetingNotes-$VERSION-macOS.zip"
+          # Notes for the release page and for the in-app update prompt.
+          PREV="$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_SHA^" 2>/dev/null || true)"
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+            ${PREV:+-f previous_tag_name="$PREV"} --jq .body > "$RUNNER_TEMP/notes.md"
+          if [ -z "$SPARKLE_PRIVATE_KEY" ]; then echo "No SPARKLE_PRIVATE_KEY: no appcast, the app will not offer this update."; exit 0; fi
+          # Sparkle's signing tool, same version as the framework in Package.swift.
+          curl -sL -o "$RUNNER_TEMP/sparkle.tar.xz" https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz
+          mkdir -p "$RUNNER_TEMP/sparkle" && tar -xf "$RUNNER_TEMP/sparkle.tar.xz" -C "$RUNNER_TEMP/sparkle"
+          (umask 077; printf '%s' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle.key")
+          SIGNATURE="$("$RUNNER_TEMP/sparkle/bin/sign_update" --ed-key-file "$RUNNER_TEMP/sparkle.key" "dist/$ZIP")"
+          rm -f "$RUNNER_TEMP/sparkle.key"
+          NOTES="$(sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' "$RUNNER_TEMP/notes.md")"
+          cat > dist/appcast.xml <<XML
+          <?xml version="1.0" encoding="utf-8"?>
+          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+            <channel>
+              <title>Meeting Notes</title>
+              <item>
+                <title>Meeting Notes $VERSION</title>
+                <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
+                <sparkle:version>$BUILD_NUMBER</sparkle:version>
+                <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
+                <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
+                <link>https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG</link>
+                <description sparkle:format="plain-text">$NOTES</description>
+                <enclosure url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ZIP" type="application/octet-stream" $SIGNATURE />
+              </item>
+            </channel>
+          </rss>
+          XML
+          sed -i '' 's/^          //' dist/appcast.xml
+          cat dist/appcast.xml
+
       - name: Notarize
         if: env.SKIP != '1' && env.DEVELOPER_ID_P12 != '' && env.NOTARY_APPLE_ID != ''
         run: |
@@ -136,4 +176,4 @@ jobs:
         run: |
           # Creates the tag on this commit when it does not exist yet (automatic releases).
           gh release create "$TAG" dist/* --target "$GITHUB_SHA" \
-            --title "Meeting Notes $TAG" --generate-notes
+            --title "Meeting Notes $TAG" --notes-file "$RUNNER_TEMP/notes.md"

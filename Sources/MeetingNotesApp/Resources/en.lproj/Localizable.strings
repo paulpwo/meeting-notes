@@ -169,3 +169,10 @@
 "Could not delete the model: %@" = "Could not delete the model: %@";
 "No transcription model is downloaded. Download one in Settings > Transcription model." = "No transcription model is downloaded. Download one in Settings > Transcription model.";
 "The transcription model is busy. Try again when the current processing finishes." = "The transcription model is busy. Try again when the current processing finishes.";
+"Check for updates…" = "Check for updates…";
+"Installed version" = "Installed version";
+"Check for updates automatically" = "Check for updates automatically";
+"Check now" = "Check now";
+"Last checked %@" = "Last checked %@";
+"Updates" = "Updates";
+"New versions come from the GitHub releases and are verified with a signature before they are installed." = "New versions come from the GitHub releases and are verified with a signature before they are installed.";

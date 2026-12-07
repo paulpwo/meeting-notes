@@ -16,6 +16,14 @@ cp "$BIN_DIR/MeetingNotes" "$APP/Contents/MacOS/MeetingNotes"
 cp "$ROOT/Packaging/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/Packaging/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
+# Sparkle (in-app updates): the framework SwiftPM resolved, next to the binary's @rpath.
+SPARKLE_FW="$(find "$ROOT/.build" -path '*Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework' -maxdepth 8 -type d | head -1)"
+if [[ -z "$SPARKLE_FW" ]]; then echo "Sparkle.framework not found in .build" >&2; exit 1; fi
+mkdir -p "$APP/Contents/Frameworks"
+cp -R "$SPARKLE_FW" "$APP/Contents/Frameworks/"
+# The binary loads @rpath/Sparkle.framework; point @rpath at Contents/Frameworks.
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/MeetingNotes" 2>/dev/null || true
+
 # About panel: the author's name and email, from AUTHOR_NAME / AUTHOR_EMAIL or the git identity,
 # so no personal address is hardcoded in the repository.
 AUTHOR_NAME="${AUTHOR_NAME:-$(git -C "$ROOT" config user.name || git -C "$ROOT" log -1 --format=%an || true)}"

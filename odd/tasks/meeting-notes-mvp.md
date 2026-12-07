@@ -25,6 +25,7 @@ Objective: first native macOS app (SwiftUI) that records a meeting with a select
 - S17 Settings control the transcription model: "setting deberías de ponerme qué modelo quiero descargar o usar". For each of the two models (Nemotron multilingual, Parakeet v3): "Si ya descargué uno, que me muestre que ya está descargado. Si lo quiero eliminar, que lo elimine. Si quiero descargar otro, que lo descargue." With both downloaded: "que quiero seleccionar cuál quiero tener activo." Assumption: only downloaded models can be active; deleting the active one switches to the other downloaded model, or leaves none and processing asks to download first.
 - S18 Settings let the owner change fonts and text sizes: "tambien deberia darme la opcion de cambiar fuentes y sizes". Assumption: the choice applies to the reading text (transcript, minutes) with headings scaling along; the interface chrome keeps the system font.
 - S19 App icon and About: "Recuerda crearme algún icono bonito para esto, ¿no? Porque en este momento no hay icono. en el acerca de aparezca mi nombre y mi correo."
+- S20 In-app updater: "agrega un actualizador que detecte nueves releases e invite a isntalarlas como se hizo con natiDB" — like NatiDB: automatic check at launch at most every few hours (toggle in Settings), a prompt with release notes and install / skip / later, "Buscar actualizaciones…" in the menu, signed updates.
 
 ## Tasks
 
@@ -61,6 +62,7 @@ Objective: first native macOS app (SwiftUI) that records a meeting with a select
 - T14 Model manager in Core (status, size, download with progress, delete, active engine shared by app and CLI) (S17) — added to the T11 writer; Settings UI by the parent.
 - T15 Appearance settings: font family and text size (S18) — parent inline.
 - T16 App icon + About panel with the owner's name and email (S19) — parent inline.
+- T17 Sparkle updater + signed appcast in the release pipeline (S20) — parent inline.
 - T13 Integrate T11, process a copy of the real meeting with Nemotron for the owner to compare; GUI check.
 
 ## Log
@@ -81,3 +83,4 @@ Objective: first native macOS app (SwiftUI) that records a meeting with a select
 - L14 (2026-12-07) T11/T14 merged from feat/nemotron-asr (656a5f5). Settings > Modelo de transcripción verified in the GUI: switch active (settings.json activeAsrEngine), delete Parakeet with confirmation, download again with progress (progress jumps per file), state "Descargado · ocupa N MB". Real-meeting comparison on a copy (2026-12-07_1457-nemotron): English function words 6.8 % (Parakeet) vs 0.1 % (Nemotron), 124 vs 130 turns, same 3 speakers, word timings on all turns; owner talk share differs (10 % vs 27 %), to be checked by the owner. Icon (scripts/make-icon.swift, Packaging/AppIcon.icns) and About credits (name + email from AUTHOR_NAME/AUTHOR_EMAIL or git identity, nothing hardcoded) done; the owner chose the git identity address (L15).
 - L15 (2026-12-07) Owner: "déjalo con el gmail" → About keeps the git identity email (personal Gmail); no change needed.
 - L16 (2026-12-07) Public repo paulpwo/meeting-notes (Apache 2.0, NOTICE). README with screenshots from a demo-only store (MEETING_NOTES_SESSIONS_DIR). Release pipeline: first v0.1.0 crashed on other Macs (Bundle.module fell back to the build folder) — fixed with AppResources + a smoke check that fails the release. Owner: "el tag se autorota no?" / "se debe subir sola la release con su tag" → every push to main computes the next semver from Conventional Commits, tags and publishes (v0.1.1 verified: downloaded zip launches, version 0.1.1).
+- L17 (2026-12-07) Owner: "agrega un actualizador que detecte nueves releases e invite a isntalarlas como se hizo con natiDB"

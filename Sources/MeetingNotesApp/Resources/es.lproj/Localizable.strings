@@ -169,3 +169,10 @@
 "Could not delete the model: %@" = "No se pudo eliminar el modelo: %@";
 "No transcription model is downloaded. Download one in Settings > Transcription model." = "No hay ningún modelo de transcripción descargado. Descarga uno en Ajustes > Modelo de transcripción.";
 "The transcription model is busy. Try again when the current processing finishes." = "El modelo de transcripción está ocupado. Inténtalo cuando termine el procesamiento actual.";
+"Check for updates…" = "Buscar actualizaciones…";
+"Installed version" = "Versión instalada";
+"Check for updates automatically" = "Buscar actualizaciones automáticamente";
+"Check now" = "Buscar ahora";
+"Last checked %@" = "Última búsqueda %@";
+"Updates" = "Actualizaciones";
+"New versions come from the GitHub releases and are verified with a signature before they are installed." = "Las versiones nuevas vienen de las releases de GitHub y se verifica su firma antes de instalarlas.";

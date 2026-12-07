@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/paulpwo/meeting-notes/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/paulpwo/meeting-notes?label=download&color=E8705F"></a>
-  <img alt="macOS 14.2+" src="https://img.shields.io/badge/macOS-14.2%2B-black">
+  <a href="https://github.com/paulpwo/meeting-notes/releases/latest"><img alt="Download the latest release" src="https://img.shields.io/badge/download-latest%20release-E8705F"></a>
+  <img alt="macOS 14.2 or later" src="https://img.shields.io/badge/macOS-14.2%20or%20later-111111">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple%20silicon-arm64-9E61F2">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache%202.0-blue"></a>
 </p>
@@ -76,6 +76,14 @@ speakers, and lets you listen back with the transcript following the audio word 
 Requirements: macOS 14.2 or later on Apple silicon. Minutes need the `claude` command line tool
 (Claude Code) installed and signed in; everything else works without it.
 
+## Updates
+
+The app updates itself. At launch (at most every six hours) it checks the latest GitHub release and,
+when there is a newer version, shows its notes with **Install**, **Skip this version** and **Remind me
+later**. Updates are verified with an EdDSA signature before they are installed, then the app
+relaunches. Check by hand from the app menu (**Buscar actualizaciones…**) or **Settings → Updates**,
+where automatic checks can also be turned off. Powered by [Sparkle](https://sparkle-project.org).
+
 ## Privacy
 
 Recording, echo removal, transcription and speaker identification run locally; no audio ever leaves
@@ -125,7 +133,8 @@ is how the screenshots above were made with sample data only.
 Releases publish themselves. Every push to `main` (except docs-only changes) builds the app on GitHub
 Actions, picks the next version from the commit messages since the last tag (Conventional Commits:
 `fix:` → patch, `feat:` → minor, `feat!:` or `BREAKING CHANGE` → major), creates the tag and publishes
-a release with the `.dmg`, a `.zip` of the app, the command line tool and SHA-256 checksums.
+a release with the `.dmg`, a `.zip` of the app, the command line tool, SHA-256 checksums and the signed
+`appcast.xml` the in-app updater reads (needs the `SPARKLE_PRIVATE_KEY` secret).
 Pushing a `v*` tag by hand publishes that exact version instead.
 
 If the repository has the secrets `DEVELOPER_ID_P12` (base64), `DEVELOPER_ID_P12_PASSWORD`,

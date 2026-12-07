@@ -18,6 +18,8 @@ let package = Package(
     dependencies: [
         // Same version the quality spike measured. Only the Diarizer trait: no TTS, no text normalization.
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.5", traits: ["Diarizer"]),
+        // In-app updates from the GitHub releases (signed appcast, EdDSA).
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1"),
     ],
     targets: [
         .target(
@@ -32,9 +34,8 @@ let package = Package(
         ),
         .executableTarget(
             name: "MeetingNotesApp",
-            dependencies: ["MeetingNotesCore"],
-            resources: [.process("Resources")],
-            swiftSettings: swift5
+            dependencies: ["MeetingNotesCore", .product(name: "Sparkle", package: "Sparkle")],
+            resources: [.process("Resources")],            swiftSettings: swift5
         ),
         .testTarget(
             name: "MeetingNotesCoreTests",

@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct MeetingNotesApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel()
+    @StateObject private var updater = AppUpdater.shared
 
     var body: some Scene {
         MenuBarExtra {
@@ -56,6 +57,9 @@ struct MeetingNotesApp: App {
                 .id(model.appLanguage)
         }
         .defaultSize(width: 1100, height: 780)
+        .commands {
+            CommandGroup(after: .appInfo) { CheckForUpdatesCommand(updater: updater) }
+        }
 
         Settings {
             SettingsView(model: model)

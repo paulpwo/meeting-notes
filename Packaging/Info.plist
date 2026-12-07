@@ -10,6 +10,10 @@
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>SUFeedURL</key><string>https://github.com/paulpwo/meeting-notes/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key><string>EjuWvWeyr8bS+v1mJMPi0Sq95AgBrSyiQctlzeCgMOE=</string>
+    <key>SUEnableAutomaticChecks</key><true/>
+    <key>SUScheduledCheckInterval</key><integer>21600</integer>
     <key>CFBundleDevelopmentRegion</key><string>es</string>
     <key>CFBundleLocalizations</key>
     <array>
