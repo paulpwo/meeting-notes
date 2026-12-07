@@ -3,18 +3,72 @@
 // Small helpers so every piece of interface text comes from the app's resource bundle
 // (Resources/{en,es}.lproj/Localizable.strings). The English text is the key. Speaker labels are
 // meeting data, not interface text, and never go through these helpers.
+//
+// Spanish is the default. The language is the owner's own setting ("appLanguage" in UserDefaults),
+// not the system language: tr() reads the matching .lproj directly, and applyAtLaunch() mirrors the
+// choice into the "AppleLanguages" default before SwiftUI starts so the AppKit menus (File, Edit,
+// View, Window, Help) follow it on the next launch.
 
 import Foundation
 import MeetingNotesCore
 
-/// Interface text in the user's language, looked up in the SwiftPM resource bundle.
+/// The two interface languages the app ships.
+enum AppLanguage: String, CaseIterable, Identifiable {
+    case es, en
+
+    var id: String { rawValue }
+
+    /// Native name, deliberately not translated: a person must find their language in any language.
+    var displayName: String {
+        switch self {
+        case .es: return "Español"
+        case .en: return "English"
+        }
+    }
+
+    var locale: Locale { Locale(identifier: rawValue) }
+
+    static let defaultsKey = "appLanguage"
+
+    /// The saved choice, Spanish when nothing was chosen yet or the value is unknown.
+    static var current: AppLanguage {
+        UserDefaults.standard.string(forKey: defaultsKey).flatMap(AppLanguage.init(rawValue:)) ?? .es
+    }
+
+    /// The language the running process started with. Menus follow it until the next launch, so
+    /// Settings compares it with "current" to ask for a restart. First access happens in
+    /// applyAtLaunch(), before any change is possible.
+    static let launched: AppLanguage = current
+
+    /// Called first thing in main(), before SwiftUI/AppKit read the language: stores the choice as
+    /// the app domain's "AppleLanguages" so the system menus use it whatever the system language is.
+    static func applyAtLaunch(defaults: UserDefaults = .standard) {
+        defaults.set([launched.rawValue], forKey: "AppleLanguages")
+    }
+}
+
+/// Sub-bundles of the resource bundle, one per language (Resources/<code>.lproj).
+private enum LanguageBundles {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [AppLanguage: Bundle] = [:]
+
+    static func bundle(for language: AppLanguage) -> Bundle {
+        lock.lock(); defer { lock.unlock() }
+        if let cached = cache[language] { return cached }
+        let resolved = Bundle.module.path(forResource: language.rawValue, ofType: "lproj").flatMap(Bundle.init(path:)) ?? Bundle.module
+        cache[language] = resolved
+        return resolved
+    }
+}
+
+/// Interface text in the chosen language (Spanish by default).
 func tr(_ key: String) -> String {
-    NSLocalizedString(key, bundle: .module, comment: "")
+    LanguageBundles.bundle(for: .current).localizedString(forKey: key, value: key, table: nil)
 }
 
 /// Interface text with printf-style arguments (%@, %d).
 func trf(_ key: String, _ arguments: CVarArg...) -> String {
-    String(format: tr(key), locale: Locale.current, arguments: arguments)
+    String(format: tr(key), locale: AppLanguage.current.locale, arguments: arguments)
 }
 
 extension AudioTransport {

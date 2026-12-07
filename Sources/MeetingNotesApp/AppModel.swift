@@ -43,6 +43,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var savedMicName: String?
     @Published var captureSystemAudio: Bool { didSet { defaults.set(captureSystemAudio, forKey: Keys.captureSystem) } }
     @Published var ownerName: String { didSet { defaults.set(ownerName, forKey: Keys.ownerName) } }
+    /// Interface language (Spanish by default). tr() reads the same key, so views follow at once;
+    /// the system menus follow after a restart (see languageNeedsRestart).
+    @Published var appLanguage: AppLanguage {
+        didSet { defaults.set(appLanguage.rawValue, forKey: AppLanguage.defaultsKey) }
+    }
+    /// True when the chosen language differs from the one the process started with.
+    var languageNeedsRestart: Bool { appLanguage != AppLanguage.launched }
 
     // MARK: Recording state
     @Published private(set) var isRecording = false
@@ -103,6 +110,7 @@ final class AppModel: ObservableObject {
         savedMicName = defaults.string(forKey: Keys.micName)
         captureSystemAudio = defaults.bool(forKey: Keys.captureSystem)
         ownerName = defaults.string(forKey: Keys.ownerName) ?? "Yo"
+        appLanguage = AppLanguage.current
         refreshDevices()
         deviceObserver = AudioDeviceChangeObserver { [weak self] in
             Task { @MainActor in self?.refreshDevices() }
@@ -385,8 +393,20 @@ final class AppModel: ObservableObject {
 
     var claudeCLI: URL? { ClaudeCLIMinutesGenerator.locateCLI() }
 
-    /// Writes minutes.md for a session. Only called after the owner confirmed: it sends the
-    /// transcript to Anthropic through the local claude CLI.
+    /// Opens a fresh copy of the app and quits this one (after a language change). Quitting goes
+    /// through the normal terminate path, which stops an active recording cleanly first.
+    func restartApp() {
+        let path = Bundle.main.bundlePath
+        guard path.hasSuffix(".app") else { return }
+        let relaunch = Process()
+        relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+        relaunch.arguments = ["-c", "sleep 1; /usr/bin/open -n \"$0\"", path]
+        try? relaunch.run()
+        NSApp.terminate(nil)
+    }
+
+    /// Writes minutes.md and insights.json (the decisions map) for a session. Only called after the
+    /// owner confirmed: it sends the transcript text to Anthropic through the local claude CLI.
     func generateMinutes(for session: MeetingSession) {
         guard let cli = claudeCLI, !generatingMinutes.contains(session.id),
               let transcript = store.transcript(for: session) else { return }
@@ -395,8 +415,11 @@ final class AppModel: ObservableObject {
         let url = store.folder(for: session).appendingPathComponent(SessionFiles.minutes)
         Task {
             do {
-                let text = try await generator.minutes(for: transcript, session: session)
-                try text.write(to: url, atomically: true, encoding: .utf8)
+                let result = try await generator.minutesWithInsights(for: transcript, session: session)
+                // The generator writes minutes.md itself; this only covers a generator that did not.
+                if !FileManager.default.fileExists(atPath: url.path) {
+                    try result.markdown.write(to: url, atomically: true, encoding: .utf8)
+                }
             } catch {
                 errorMessage = trf("Could not generate the minutes: %@", error.localizedDescription)
             }

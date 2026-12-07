@@ -11,7 +11,7 @@ import MeetingNotesCore
 
 enum SmokeTest {
     private static let bundleName = "MeetingNotes_MeetingNotesApp.bundle"
-    private static let sampleKeys = ["Record", "Open Meeting Notes", "Record system audio"]
+    private static let sampleKeys = ["Record", "Open Meeting Notes", "Create minutes with AI"]
 
     static func run() {
         var report: [String: Any] = [:]
@@ -29,11 +29,41 @@ enum SmokeTest {
         } else {
             report["strings"] = [Any]()
         }
+        report["appLanguage"] = AppLanguage.current.rawValue
+        report["selfChecks"] = selfChecks().map { ["name": $0.name, "ok": $0.ok] }
         report["inputDevices"] = CoreAudioDeviceCatalog().inputDevices().count
         report["sessionStoreRoot"] = SessionStore.defaultRoot.path
         report["preferredLanguages"] = Locale.preferredLanguages
         let data = (try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data("{}".utf8)
         print(String(decoding: data, as: UTF8.self))
+    }
+
+    /// Quick checks of the pure rules behind the player and the header (the package has no test target
+    /// for the app): active turn and word by time, speaker segments, talk time, search, day names.
+    private static func selfChecks() -> [(name: String, ok: Bool)] {
+        func turn(_ speaker: String, _ start: Double, _ end: Double, _ text: String, words: [TranscriptWord]? = nil) -> TranscriptTurn {
+            TranscriptTurn(speaker: speaker, start: start, end: end, text: text, channel: .system, words: words)
+        }
+        let words = [TranscriptWord(text: "hola", start: 10, end: 10.4), TranscriptWord(text: "mundo", start: 10.5, end: 11)]
+        let turns = [turn("Yo", 0, 5, "Buenos días"), turn("Persona 1", 10, 12, "hola mundo", words: words),
+                     turn("Persona 1", 12.2, 14, "Qué acción tenemos"), turn("Yo", 20, 24, "Listo")]
+        var checks: [(String, Bool)] = []
+        checks.append(("turn at 11s is the second", TranscriptTimeline.activeTurn(in: turns, at: 11) == 1))
+        checks.append(("no turn before the first", TranscriptTimeline.activeTurn(in: turns, at: -1) == nil))
+        checks.append(("a long gap has no active turn", TranscriptTimeline.activeTurn(in: turns, at: 17) == nil))
+        checks.append(("word at 10.6s is the second", TranscriptTimeline.activeWord(in: turns[1], at: 10.6) == 1))
+        checks.append(("turn without words has no word", TranscriptTimeline.activeWord(in: turns[0], at: 1) == nil))
+        let segments = TranscriptTimeline.speakerSegments(turns)
+        checks.append(("touching turns of one speaker join", segments.count == 3 && segments[1].start == 10 && segments[1].end == 14))
+        let shares = TranscriptTimeline.talkTime(turns, speakers: ["Yo", "Persona 1"])
+        checks.append(("talk time shares add up to 1", abs(shares.map(\.share).reduce(0, +) - 1) < 0.0001 && shares.first?.speaker == "Yo"))
+        checks.append(("search ignores case and accents", TranscriptTimeline.matchingTurns(in: turns, query: "ACCION") == [2]))
+        checks.append(("empty search matches nothing", TranscriptTimeline.matchingTurns(in: turns, query: "  ").isEmpty))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_796_000_000)
+        checks.append(("today is named Hoy in Spanish", AppLanguage.current != .es || DayGrouping.title(for: now, now: now, calendar: calendar) == "Hoy"))
+        return checks.map { (name: $0.0, ok: $0.1) }
     }
 
     /// Looks where the generated accessor looks inside an .app: Contents/Resources, then next to the binary.

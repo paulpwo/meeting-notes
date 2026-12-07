@@ -14,6 +14,8 @@ enum MeetingNotesLauncher {
             SmokeTest.run()
             exit(0)
         }
+        // Before SwiftUI starts: make the system menus follow the chosen interface language.
+        AppLanguage.applyAtLaunch()
         MeetingNotesApp.main()
     }
 }
@@ -40,17 +42,25 @@ struct MeetingNotesApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuBarView(model: model)        } label: {
+            MenuBarView(model: model)
+                .environment(\.locale, model.appLanguage.locale)
+                .id(model.appLanguage)
+        } label: {
             Image(systemName: model.isRecording ? "record.circle.fill" : "waveform.circle")
         }
         .menuBarExtraStyle(.window)
 
         Window(tr("Meeting Notes"), id: "main") {
             MainWindowView(model: model)
+                .environment(\.locale, model.appLanguage.locale)
+                .id(model.appLanguage)
         }
+        .defaultSize(width: 1100, height: 780)
 
         Settings {
             SettingsView(model: model)
+                .environment(\.locale, model.appLanguage.locale)
+                .id(model.appLanguage)
         }
     }
 }

@@ -1,8 +1,10 @@
 // MenuBarView.swift
 //
-// The menu bar item's window: Record/Stop, the microphone picker (system default first and
-// preselected), the "Record system audio" toggle, two level meters, elapsed time, warnings, and a
-// shortcut to the main window.
+// The menu bar item's panel: a large round record button on the accent gradient that pulses while
+// recording, the elapsed time in big monospaced digits, two lively segmented level meters,
+// warnings, the microphone picker (system default first and preselected), the "Record system
+// audio" toggle, and a shortcut to the main window. Closing the panel ends a running microphone
+// test so the microphone is never left on.
 
 import AppKit
 import MeetingNotesCore
@@ -36,23 +38,68 @@ struct MicrophonePicker: View {
     }
 }
 
-/// A horizontal level bar for one channel.
+/// A segmented level meter for one channel: lit segments go green, then amber, then red near full
+/// scale, and fall smoothly (the model smooths the level; the animation adds the glide).
 struct LevelMeter: View {
     let title: String
+    let symbol: String
     let dBFS: Float
 
+    private let segments = 22
+
     var body: some View {
+        let lit = Int((meterFraction(dBFS) * Double(segments)).rounded())
         HStack(spacing: 8) {
-            Text(verbatim: title).font(.caption).frame(width: 70, alignment: .leading)
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.secondary.opacity(0.2))
-                    Capsule().fill(dBFS > -3 ? Color.red : Color.green)
-                        .frame(width: max(2, proxy.size.width * meterFraction(dBFS)))
+            Label { Text(verbatim: title).font(.caption) } icon: { Image(systemName: symbol) }
+                .frame(width: 112, alignment: .leading)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 2) {
+                ForEach(0..<segments, id: \.self) { index in
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(index < lit ? color(index) : Color.primary.opacity(0.10))
+                        .frame(height: 12)
                 }
             }
-            .frame(height: 6)
+            .animation(.easeOut(duration: 0.12), value: lit)
         }
+    }
+
+    private func color(_ index: Int) -> Color {
+        let position = Double(index) / Double(segments)
+        if position > 0.9 { return .red }
+        if position > 0.72 { return .orange }
+        return Color(red: 0.22, green: 0.72, blue: 0.48)
+    }
+}
+
+/// The big round record/stop button. While recording a soft ring pulses around it.
+struct RecordButton: View {
+    let isRecording: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isRecording)) { context in
+                let phase = isRecording ? (sin(context.date.timeIntervalSinceReferenceDate * 2.6) + 1) / 2 : 0
+                ZStack {
+                    Circle()
+                        .fill(Theme.accent.opacity(0.28 * (1 - phase)))
+                        .scaleEffect(1 + 0.38 * phase)
+                    Circle()
+                        .fill(Theme.accentGradient)
+                        .shadow(color: Theme.accent.opacity(0.45), radius: isRecording ? 12 : 8, y: 3)
+                        .padding(8)
+                    if isRecording {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white).frame(width: 26, height: 26)
+                    } else {
+                        Circle().fill(.white).frame(width: 28, height: 28)
+                    }
+                }
+                .frame(width: 104, height: 104)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isRecording ? tr("Stop") : tr("Record"))
     }
 }
 
@@ -61,34 +108,41 @@ struct MenuBarView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                model.isRecording ? model.stopRecording() : model.startRecording()
-            } label: {
-                Label(model.isRecording ? tr("Stop") : tr("Record"),
-                      systemImage: model.isRecording ? "stop.circle.fill" : "record.circle")
-                    .frame(maxWidth: .infinity)
-            }
-            .controlSize(.large)
-            .keyboardShortcut(.defaultAction)
-            .disabled(model.isStopping)
-
-            if model.isRecording {
-                Text(verbatim: trf("Recording %@", clockString(model.elapsed)))
-                    .font(.system(.body, design: .monospaced))
-            }
-            LevelMeter(title: tr("Microphone"), dBFS: model.displayedMicDBFS)
-            LevelMeter(title: tr("System audio"), dBFS: model.levels.systemDBFS)
-            if !model.isRecording {
-                HStack {
-                    Text(verbatim: tr("The system audio level shows while recording."))
-                        .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button(model.isTestingMic ? tr("Stop test") : tr("Test microphone")) { model.toggleMicTest() }
-                        .controlSize(.small)
+        VStack(spacing: 12) {
+            VStack(spacing: 6) {
+                RecordButton(isRecording: model.isRecording) {
+                    model.isRecording ? model.stopRecording() : model.startRecording()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(model.isStopping)
+                if model.isRecording {
+                    Text(verbatim: clockString(model.elapsed))
+                        .font(.system(size: 38, weight: .semibold, design: .monospaced))
+                        .monospacedDigit()
+                    Text(verbatim: tr("Recording"))
+                        .font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                } else {
+                    Text(verbatim: model.isStopping ? tr("Saving...") : tr("Ready to record"))
+                        .font(Typo.rounded(16)).foregroundStyle(.secondary)
                 }
             }
+            .frame(maxWidth: .infinity)
+
+            VStack(spacing: 8) {
+                LevelMeter(title: tr("Microphone"), symbol: "mic.fill", dBFS: model.displayedMicDBFS)
+                LevelMeter(title: tr("System audio"), symbol: "speaker.wave.2.fill", dBFS: model.levels.systemDBFS)
+                if !model.isRecording {
+                    HStack {
+                        Text(verbatim: tr("The system audio level shows while recording."))
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button(model.isTestingMic ? tr("Stop test") : tr("Test microphone")) { model.toggleMicTest() }
+                            .controlSize(.small)
+                    }
+                }
+            }
+            .card(padding: 12)
 
             if let warning = model.visibleWarning {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
@@ -105,34 +159,37 @@ struct MenuBarView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Divider()
-            MicrophonePicker(model: model).disabled(model.isRecording)
-            if model.savedMicUnavailable {
-                Text(verbatim: tr("The saved microphone is not connected. The system default will be used."))
-                    .font(.caption).foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 8) {
+                MicrophonePicker(model: model).disabled(model.isRecording)
+                if model.savedMicUnavailable {
+                    Text(verbatim: tr("The saved microphone is not connected. The system default will be used."))
+                        .font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Toggle(isOn: $model.captureSystemAudio) {
+                    Text(verbatim: tr("Record system audio"))
+                }
+                .disabled(model.isRecording)
+                Text(verbatim: tr("Turn it off for an in-person meeting."))
+                    .font(.caption).foregroundStyle(.secondary)
+                Button(tr("Refresh devices")) { model.refreshDevices() }
+                    .buttonStyle(.link).font(.caption)
             }
-            Toggle(isOn: $model.captureSystemAudio) {
-                Text(verbatim: tr("Record system audio"))
-            }
-            .disabled(model.isRecording)
-            Text(verbatim: tr("Turn it off for an in-person meeting."))
-                .font(.caption).foregroundStyle(.secondary)
-            Button(tr("Refresh devices")) { model.refreshDevices() }
-                .buttonStyle(.link)
 
             Divider()
             HStack {
-                Button(tr("Open Meeting Notes")) {
+                Button {
                     openWindow(id: "main")
                     NSApp.activate(ignoringOtherApps: true)
+                } label: {
+                    Label(tr("Open Meeting Notes"), systemImage: "rectangle.on.rectangle")
                 }
                 Spacer()
                 Button(tr("Quit")) { NSApp.terminate(nil) }
             }
         }
-        .padding(14)
-        .frame(width: 320)
+        .padding(16)
+        .frame(width: 360)
         .onAppear { model.refreshDevices() }
         // A MenuBarExtra panel never reports onDisappear; closing the panel resigns its window's key
         // status, which ends a running microphone test so the microphone is not left on.

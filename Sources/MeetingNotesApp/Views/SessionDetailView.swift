@@ -1,0 +1,253 @@
+// SessionDetailView.swift
+//
+// One meeting: a header card (editable title, date, duration, participants as avatar chips and the
+// talk-time bar), the actions (process, create minutes with AI), three tabs (transcript, minutes,
+// decisions map) and the player pinned at the bottom. The player, the transcript and the map are
+// wired together: clicking text or a map node seeks the audio. There is deliberately no delete
+// action anywhere: recordings are the owner's information (S6).
+
+import AppKit
+import MeetingNotesCore
+import SwiftUI
+
+private enum DetailTab: Hashable { case transcript, minutes, map }
+
+struct SessionDetailView: View {
+    @ObservedObject var model: AppModel
+    let session: MeetingSession
+
+    @StateObject private var player = PlayerModel()
+    @State private var title = ""
+    @State private var tab: DetailTab = .transcript
+    @State private var transcript: Transcript?
+    @State private var minutes: String?
+    @State private var insights: MeetingInsights?
+    @State private var confirmMinutes = false
+    @State private var followAudio = true
+    @State private var renaming: String?
+    @State private var newName = ""
+    @FocusState private var titleFocused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                header
+                actions
+                Picker("", selection: $tab) {
+                    Text(verbatim: tr("Transcript")).tag(DetailTab.transcript)
+                    Text(verbatim: tr("Minutes")).tag(DetailTab.minutes)
+                    Text(verbatim: tr("Decisions map")).tag(DetailTab.map)
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 440)
+                content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 10)
+            PlayerBar(player: player, transcript: transcript) { Task { await loadAudio() } }
+        }
+        .onAppear { title = session.title }
+        .onDisappear { player.stop() }
+        .task(id: reloadKey) {
+            transcript = model.store.transcript(for: session)
+            let url = model.store.folder(for: session).appendingPathComponent(SessionFiles.minutes)
+            minutes = try? String(contentsOf: url, encoding: .utf8)
+            insights = model.store.insights(for: session)
+            player.setTranscript(transcript)
+        }
+        .task(id: session.status) { await loadAudio() }
+        .alert(tr("Rename speaker"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField(tr("Name"), text: $newName)
+            Button(tr("Save")) {
+                if let label = renaming { model.renameSpeaker(label, to: newName, in: session) }
+                renaming = nil
+            }
+            Button(tr("Cancel"), role: .cancel) { renaming = nil }
+        } message: {
+            Text(verbatim: tr("Leave it empty to restore the original label."))
+        }
+        .confirmationDialog(tr("Create the minutes with AI?"), isPresented: $confirmMinutes) {
+            Button(tr("Create minutes")) { model.generateMinutes(for: session) }
+            Button(tr("Cancel"), role: .cancel) {}
+        } message: {
+            Text(verbatim: tr("The text of this meeting's transcript will be sent to Claude (Anthropic) to write the summary, the decisions, the tasks and the decisions map. The audio is never sent. Nothing is sent if you cancel."))
+        }
+    }
+
+    private func loadAudio() async {
+        await player.load(session: session, store: model.store)
+    }
+
+    private var reloadKey: String {
+        "\(session.id)-\(session.status.rawValue)-\(session.speakerNames)-\(model.contentRevision)"
+    }
+
+    private func displayName(_ label: String) -> String { session.speakerNames[label] ?? label }
+
+    private func askRename(_ label: String) {
+        newName = session.speakerNames[label] ?? ""
+        renaming = label
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                TextField(tr("Title"), text: $title)
+                    .textFieldStyle(.plain).font(Typo.rounded(26, .bold))
+                    .focused($titleFocused)
+                    .onSubmit { model.saveTitle(title, for: session) }
+                    .onChange(of: titleFocused) { _, focused in
+                        if !focused { model.saveTitle(title, for: session) }
+                    }
+                Spacer()
+                StatusPill(status: session.status, processing: model.stages[session.id] != nil)
+            }
+            HStack(spacing: 14) {
+                Label { Text(session.startedAt, format: .dateTime.weekday(.wide).day().month(.wide).year().hour().minute()) }
+                    icon: { Image(systemName: "calendar") }
+                Label(clockString(session.duration), systemImage: "clock")
+                if let mic = session.micDeviceName { Label(mic, systemImage: "mic") }
+            }
+            .font(.callout).foregroundStyle(.secondary)
+
+            if let transcript, !transcript.turns.isEmpty {
+                participants(transcript)
+            }
+            if let stage = model.stages[session.id] {
+                VStack(alignment: .leading, spacing: 4) {
+                    ProgressView(value: stage.fraction).tint(Theme.accent)
+                    Text(verbatim: stage.displayName).font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: 360)
+            }
+            if let error = model.processingErrors[session.id] ?? (session.status == .failed ? session.errorMessage : nil) {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(.red)
+            }
+        }
+        .card(padding: 16, tint: Theme.accent.opacity(0.04))
+    }
+
+    /// The talk-time bar and, under it, one chip per participant with their share of the talking.
+    private func participants(_ transcript: Transcript) -> some View {
+        let shares = TranscriptTimeline.talkTime(transcript.turns, speakers: transcript.speakers)
+        return VStack(alignment: .leading, spacing: 8) {
+            GeometryReader { proxy in
+                HStack(spacing: 2) {
+                    ForEach(shares, id: \.speaker) { share in
+                        Capsule()
+                            .fill(SpeakerPalette.color(for: share.speaker, in: transcript.speakers))
+                            .frame(width: max(4, (proxy.size.width - CGFloat(shares.count - 1) * 2) * share.share))
+                            .help(trf("%@ spoke %@ (%d%%)", displayName(share.speaker), clockString(share.seconds), Int((share.share * 100).rounded())))
+                    }
+                }
+            }
+            .frame(height: 8)
+            FlowLayout(spacing: 8, lineSpacing: 8) {
+                ForEach(transcript.speakers, id: \.self) { speaker in
+                    let color = SpeakerPalette.color(for: speaker, in: transcript.speakers)
+                    let percent = shares.first(where: { $0.speaker == speaker }).map { Int(($0.share * 100).rounded()) }
+                    Button { askRename(speaker) } label: {
+                        HStack(spacing: 6) {
+                            AvatarView(name: displayName(speaker), color: color, size: 22)
+                            Text(verbatim: displayName(speaker)).font(.callout.weight(.medium))
+                            if let percent {
+                                Text(verbatim: "\(percent)%").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                            }
+                        }
+                        .padding(.leading, 4).padding(.trailing, 10).padding(.vertical, 3)
+                        .background(color.opacity(0.12), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(tr("Click to rename this speaker"))
+                }
+            }
+        }
+    }
+
+    // MARK: Actions
+
+    private var actions: some View {
+        let processed = session.status == .processed
+        let creating = model.generatingMinutes.contains(session.id)
+        return HStack(alignment: .top, spacing: 14) {
+            Button { model.process(session) } label: {
+                Label(processed ? tr("Process again") : tr("Process"), systemImage: "waveform.badge.magnifyingglass")
+            }
+            .controlSize(.large)
+            .disabled(!model.canProcess(session))
+            .help(tr("Turns the recording into text on this Mac. Nothing leaves your computer."))
+
+            createMinutesControl(creating: creating)
+
+            Spacer()
+            Menu {
+                Button(tr("Show in Finder")) { model.reveal(session) }
+                Button(tr("Open transcript.md")) { model.openTranscriptFile(session) }
+                    .disabled(!model.transcriptFileExists(session))
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .help(tr("More"))
+        }
+    }
+
+    /// The "Crear minuta con IA" button with its one-line helper; the same control appears in the
+    /// empty states of the minutes and the decisions map.
+    private func createMinutesControl(creating: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button { confirmMinutes = true } label: {
+                if creating {
+                    HStack(spacing: 6) { ProgressView().controlSize(.small); Text(verbatim: tr("Creating the minutes...")) }
+                } else {
+                    Label(tr("Create minutes with AI"), systemImage: "sparkles")
+                }
+            }
+            .buttonStyle(AccentButtonStyle())
+            .disabled(model.claudeCLI == nil || transcript == nil || creating)
+            Text(verbatim: model.claudeCLI == nil
+                 ? tr("Minutes need the claude command line tool, which was not found on this Mac. Install Claude Code to enable them.")
+                 : tr("Writes a summary, decisions, tasks and a decisions map. Sends the transcript text to Claude (Anthropic), never the audio."))
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 380, alignment: .leading)
+        }
+    }
+
+    // MARK: Tabs
+
+    @ViewBuilder private var content: some View {
+        switch tab {
+        case .transcript:
+            TranscriptPane(session: session, transcript: transcript, player: player, cursor: player.cursor,
+                           followAudio: $followAudio, onRename: askRename)
+        case .minutes:
+            MinutesView(text: minutes, isCreating: model.generatingMinutes.contains(session.id),
+                        createAction: AnyView(createMinutesControl(creating: false)))
+        case .map:
+            if let insights {
+                DecisionGraphView(insights: insights,
+                                  people: (transcript?.speakers ?? []).map(displayName),
+                                  onSeek: { time in
+                                      followAudio = true
+                                      tab = .transcript
+                                      player.seek(to: time)
+                                  })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius + 4, style: .continuous))
+            } else if model.generatingMinutes.contains(session.id) {
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text(verbatim: tr("Creating the minutes...")).font(Typo.rounded(16))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                EmptyStateView(symbol: "point.3.connected.trianglepath.dotted", title: tr("No decisions map yet"),
+                               message: tr("The map comes with the minutes: topics, decisions, tasks and people, connected.")) {
+                    createMinutesControl(creating: false)
+                }
+            }
+        }
+    }
+}
