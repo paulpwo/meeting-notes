@@ -19,7 +19,12 @@ Commands:
       --owner-name <name>         Label for the owner (default "Yo").
       --voiceprint                Use the enrolled voice print to tell the owner from room voices.
       --voiceprint-file <path>    Read the voice print from here instead of the default location.
+      --asr nemotron|parakeet     Speech model for this run only (default: the active one, see "models").
+                                  Nemotron Streaming Multilingual 0.6b (es-ES) keeps Spanish in Spanish;
+                                  Parakeet TDT v3 is the other choice and the fallback if the first cannot load.
   process --folder <dir>          Process a spike-style folder (mic.wav, system.wav, events.jsonl).
+  models                          List both speech models: downloaded, active, size.
+  models download|delete|use <engine>   Download, delete or activate "nemotron" or "parakeet".
   enroll <audio-file>             Create the owner's voice print from about 20 s of speech.
       --voiceprint-file <path>    Store the voice print here instead of the default location.
   minutes <session-id>            Write minutes.md with the local claude CLI (sends the transcript to Anthropic).
@@ -137,6 +142,10 @@ func runProcess(_ args: Arguments) async {
     var labels = SpeakerLabels()
     if let name = args.values["--owner-name"] { labels.owner = name }
     var options = ProcessingOptions(labels: labels)
+    if let raw = args.values["--asr"] {
+        guard let engine = AsrEngine(rawValue: raw) else { fail("--asr must be nemotron or parakeet") }
+        options.asrEngine = engine
+    }
     if args.flags.contains("--voiceprint") {
         let voiceStore = args.values["--voiceprint-file"].map { VoicePrintStore(url: URL(fileURLWithPath: $0)) } ?? VoicePrintStore()
         guard let print = voiceStore.load() else { fail("no voice print enrolled; run: meeting-notes-cli enroll <audio-file>") }
@@ -160,11 +169,59 @@ func runProcess(_ args: Arguments) async {
             transcript = try await processor.process(session, options: options, progress: progress)
             outputFolder = store.folder(for: session)
         }
+        print("engine: \(transcript.asrEngine ?? "unknown")")
         print("\(transcript.turns.count) turns, speakers: \(transcript.speakers.joined(separator: ", "))")
         print("transcript: \(outputFolder.appendingPathComponent(SessionFiles.transcriptMarkdown).path)")
     } catch {
         fail(error.localizedDescription)
     }
+}
+
+func megabytes(_ bytes: Int64) -> String { String(format: "%.0f MB", Double(bytes) / 1_000_000) }
+
+func runModels(_ args: Arguments) async {
+    let catalog = AsrModelCatalog.shared
+    func engine(_ raw: String?) -> AsrEngine {
+        guard let raw, let e = AsrEngine(rawValue: raw) else { fail("models needs an engine: nemotron or parakeet") }
+        return e
+    }
+    do {
+        switch args.positional.first {
+        case nil, "list":
+            for s in catalog.status() {
+                let state = s.isDownloaded ? "downloaded, \(megabytes(s.sizeOnDisk)) on disk" : "not downloaded (about \(megabytes(s.approximateDownloadBytes)))"
+                print("\(s.isActive ? "*" : " ") \(s.engine.rawValue)\t\(s.displayName)\t\(state)")
+            }
+        case "download":
+            let e = engine(args.positional.dropFirst().first)
+            let lastShown = LockedValue(-1)
+            try await catalog.download(e) { fraction in
+                let pct = Int(fraction * 100)
+                if lastShown.swap(pct) != pct { FileHandle.standardError.write(Data("download \(pct)%\n".utf8)) }
+            }
+            print("\(e.rawValue) downloaded")
+        case "delete":
+            let e = engine(args.positional.dropFirst().first)
+            try catalog.delete(e)
+            print("\(e.rawValue) deleted; active: \(catalog.activeEngine()?.rawValue ?? "none")")
+        case "use":
+            let e = engine(args.positional.dropFirst().first)
+            try catalog.setActive(e)
+            print("active: \(e.rawValue)")
+        default:
+            fail("models: unknown action \(args.positional[0]); use download, delete or use")
+        }
+    } catch {
+        fail(error.localizedDescription)
+    }
+}
+
+/// A tiny thread-safe cell for the progress callback.
+final class LockedValue: @unchecked Sendable {
+    private var value: Int
+    private let lock = NSLock()
+    init(_ v: Int) { value = v }
+    func swap(_ v: Int) -> Int { lock.lock(); defer { lock.unlock() }; let old = value; value = v; return old }
 }
 
 func runEnroll(_ args: Arguments) async {
@@ -210,7 +267,9 @@ do {
     case "record":
         await runRecord(try Arguments(rest, valued: ["--store", "--title", "--mic", "--seconds"], flagNames: ["--no-system"]))
     case "process":
-        await runProcess(try Arguments(rest, valued: ["--store", "--owner-name", "--folder", "--voiceprint-file"], flagNames: ["--voiceprint"]))
+        await runProcess(try Arguments(rest, valued: ["--store", "--owner-name", "--folder", "--voiceprint-file", "--asr"], flagNames: ["--voiceprint"]))
+    case "models":
+        await runModels(try Arguments(rest, valued: ["--store"], flagNames: []))
     case "enroll":
         await runEnroll(try Arguments(rest, valued: ["--store", "--voiceprint-file"], flagNames: []))
     case "minutes":

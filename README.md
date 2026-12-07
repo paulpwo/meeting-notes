@@ -6,7 +6,7 @@ A native macOS app that records a meeting, transcribes it on your Mac and labels
 
 - Records your microphone and everything the Mac plays (the other participants of a call) as two channels. Turn "Record system audio" off for an in-person meeting.
 - Lets you pick the microphone: the system default is preselected, and every other input (built-in, USB, Bluetooth, virtual) is listed with its transport. Your choice is saved.
-- Processes the recording after the meeting, fully on the Mac: echo removal, speech recognition (Parakeet v3) and speaker identification. With a voice print enrolled in Settings, your voice is labelled with your name and other people in the room are labelled separately.
+- Processes the recording after the meeting, fully on the Mac: echo removal, speech recognition (Nemotron Streaming Multilingual 0.6b with the Spanish hint es-ES by default, Parakeet TDT v3 as the alternative and automatic fallback; choose, download or delete the models in Settings, or with `meeting-notes-cli models`) and speaker identification. With a voice print enrolled in Settings, your voice is labelled with your name and other people in the room are labelled separately.
 - Shows a transcript with timestamps and one color per speaker. Click a speaker label to rename it ("Persona 1" to "Santi"); `transcript.md` is rewritten with the new names.
 - Writes meeting minutes (summary, participants, decisions, tasks) only when you ask, through the local `claude` command.
 - The interface is in English and Spanish.

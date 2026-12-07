@@ -6,7 +6,9 @@
 //     call's echo with LocalVQE, using the system channel (shifted by micStartOffset so both start
 //     together) as the reference, followed by a noise gate; the result is mic.clean.wav. If the
 //     enhancement fails the raw microphone is used.
-//  2. Parakeet TDT v3 transcribes both channels with word timings.
+//  2. The active speech engine (AsrModelCatalog: Nemotron multilingual with es-ES by default, or Parakeet
+//     TDT v3) transcribes both channels with word timings. When it cannot load and the other engine is
+//     downloaded, that one runs instead; with no engine downloaded processing fails with a clear error.
 //  3. Diarization (SpeakerDiarizer.shared) of the system channel, or of the microphone in room mode
 //     (silent system channel) and, with an owner voice print, in call mode too.
 //  4. TranscriptMerger labels and merges the words; transcript.json and transcript.md are written.
@@ -19,12 +21,17 @@ import Foundation
 
 public final class MeetingProcessor: @unchecked Sendable {
     private let store: SessionStore
-    private let models = ModelCache()
+    private let catalog: AsrModelCatalog
+    private let models: ModelCache
 
     /// A channel below this mean level is treated as silent.
     public static let silentSystemDBFS: Float = -60
 
-    public init(store: SessionStore) { self.store = store }
+    public init(store: SessionStore, catalog: AsrModelCatalog = .shared) {
+        self.store = store
+        self.catalog = catalog
+        self.models = ModelCache(catalog: catalog)
+    }
 
     /// Processes a stored session and updates its status (processing, then processed or failed).
     public func process(_ session: MeetingSession, options: ProcessingOptions,
@@ -66,6 +73,12 @@ public final class MeetingProcessor: @unchecked Sendable {
     private func process(folder: URL, offsets: ChannelOffsets, micStartOffset: Double, session: MeetingSession,
                          options: ProcessingOptions, progress: @Sendable (ProcessingStage) -> Void) async throws -> Transcript {
         progress(.loading)
+        // Fail early, before any heavy work, when no model is available; keep the engines in use so
+        // deleting one is refused until this job ends.
+        let plan = try catalog.plan(override: options.asrEngine)
+        let endUse = catalog.beginUse([plan.primary] + (plan.fallback.map { [$0] } ?? []))
+        defer { endUse() }
+        let engine = try await models.prepare(plan)
         let micURL = folder.appendingPathComponent(SessionFiles.mic)
         let systemURL = folder.appendingPathComponent(SessionFiles.system)
         var micSamples = try AudioIO.load16kMono(micURL)
@@ -90,11 +103,11 @@ public final class MeetingProcessor: @unchecked Sendable {
         progress(.transcribingMic)
         // After the gate the muted stretches are exact zeros; Parakeet can still hallucinate words over
         // them (seen on the eco-sintetico spike session), and a word over pure silence cannot be speech.
-        let micWords = Self.removingWordsOverDigitalSilence(try await models.words(micSamples), samples: micSamples)
+        let micWords = Self.removingWordsOverDigitalSilence(try await models.words(micSamples, engine: engine), samples: micSamples)
         var systemWords: [TimedWord] = []
         if callMode {
             progress(.transcribingSystem)
-            systemWords = try await models.words(systemSamples)
+            systemWords = try await models.words(systemSamples, engine: engine)
         }
 
         var systemSegments: [SpeakerSegment]?
@@ -112,9 +125,10 @@ public final class MeetingProcessor: @unchecked Sendable {
         }
 
         progress(.merging)
-        let transcript = TranscriptMerger.merge(micWords: micWords, micSegments: micSegments,
+        var transcript = TranscriptMerger.merge(micWords: micWords, micSegments: micSegments,
                                                 systemWords: systemWords, systemSegments: systemSegments,
                                                 offsets: offsets, room: !callMode, options: options)
+        transcript.asrEngine = engine.rawValue
         let json = JSONEncoder()
         json.outputFormatting = [.prettyPrinted, .sortedKeys]
         try json.encode(transcript).write(to: folder.appendingPathComponent(SessionFiles.transcriptJSON), options: .atomic)
@@ -166,8 +180,18 @@ public final class MeetingProcessor: @unchecked Sendable {
 
 /// Loaded models, kept for the life of the processor: loading takes seconds.
 private actor ModelCache {
-    private var asr: AsrModels?
+    private let catalog: AsrModelCatalog
+    private var parakeet: AsrModels?
+    private var nemotron: StreamingNemotronMultilingualAsrManager?
     private var echo: LocalVqeManager?
+
+    /// Seconds of silence put before each channel for Nemotron; word times are shifted back by it.
+    /// Streaming recognizers can lose the first word when speech starts at sample zero.
+    static let nemotronLeadingPad = 1.0
+    /// Audio is fed to the streaming recognizer in blocks of this many seconds.
+    private static let blockSeconds = 60
+
+    init(catalog: AsrModelCatalog) { self.catalog = catalog }
 
     func enhance(mic: [Float], reference: [Float]) async throws -> [Float] {
         if echo == nil {
@@ -176,42 +200,82 @@ private actor ModelCache {
         return try await echo!.process(mic: mic, reference: reference)
     }
 
-    /// Parakeet TDT v3 word timings of 16 kHz mono samples; none for audio too short to decode.
-    func words(_ samples: [Float]) async throws -> [TimedWord] {
+    /// Loads the plan's engine; when it cannot load and a fallback is downloaded, loads that one.
+    /// Returns the engine that will transcribe.
+    func prepare(_ plan: AsrEnginePlan) async throws -> AsrEngine {
+        do {
+            try await load(plan.primary)
+            return plan.primary
+        } catch {
+            guard let fallback = plan.fallback else {
+                throw MeetingNotesError.processingFailed("Could not load \(plan.primary.displayName): \(error.localizedDescription)")
+            }
+            do {
+                try await load(fallback)
+                return fallback
+            } catch {
+                throw MeetingNotesError.processingFailed("Could not load \(fallback.displayName): \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func load(_ engine: AsrEngine) async throws {
+        switch engine {
+        case .parakeet:
+            if parakeet == nil { parakeet = try await AsrModels.downloadAndLoad(to: catalog.folder(for: .parakeet), version: .v3) }
+        case .nemotron:
+            if nemotron == nil {
+                let manager = StreamingNemotronMultilingualAsrManager()
+                try await manager.loadModels(from: catalog.nemotronVariantDirectory())
+                await manager.setLanguage(AsrModelCatalog.nemotronLanguage)
+                nemotron = manager
+            }
+        }
+    }
+
+    /// Word timings of 16 kHz mono samples; none for audio too short to decode.
+    func words(_ samples: [Float], engine: AsrEngine) async throws -> [TimedWord] {
         guard samples.count >= AudioIO.sampleRate / 2 else { return [] }
-        if asr == nil { asr = try await AsrModels.downloadAndLoad(version: .v3) }
+        switch engine {
+        case .parakeet: return try await parakeetWords(samples)
+        case .nemotron: return try await nemotronWords(samples)
+        }
+    }
+
+    private func parakeetWords(_ samples: [Float]) async throws -> [TimedWord] {
         // A manager drops its model references after a transcription, so each call loads them again
         // (a handful of references, not a reload from disk).
         let manager = AsrManager(config: .default)
-        try await manager.loadModels(asr!)
+        try await manager.loadModels(parakeet!)
         var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
         let result = try await manager.transcribe(samples, decoderState: &state)
-        return Self.words(from: result.tokenTimings ?? [])
+        return AsrWordMerge.words(from: (result.tokenTimings ?? []).map(Self.token))
     }
 
-    /// Joins subword tokens into words: a token that starts with a space (or the SentencePiece
-    /// marker) begins a new word; the others continue the current one, punctuation included.
-    static func words(from tokens: [TokenTiming]) -> [TimedWord] {
-        var words: [TimedWord] = []
-        var text = ""
-        var start: Double?
-        var end = 0.0
-        func flush() {
-            if let s = start, !text.isEmpty { words.append(TimedWord(word: text, start: s, end: end)) }
-        }
-        for t in tokens {
-            let startsWord = t.token.hasPrefix(" ") || t.token.hasPrefix("\n") || t.token.hasPrefix("\t") || t.token.hasPrefix("\u{2581}")
-            if startsWord {
-                flush()
-                text = t.token.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\u{2581}", with: "")
-                start = t.startTime
-            } else {
-                if start == nil { start = t.startTime }
-                text += t.token
+    /// Streams the whole channel through Nemotron (state reset before and after, so channels and
+    /// sessions never share context) and converts token times, in seconds on the channel timeline.
+    private func nemotronWords(_ samples: [Float]) async throws -> [TimedWord] {
+        let manager = nemotron!
+        let pad = Self.nemotronLeadingPad
+        let padded = [Float](repeating: 0, count: Int(pad * Double(AudioIO.sampleRate))) + samples
+        await manager.reset()
+        do {
+            let block = Self.blockSeconds * AudioIO.sampleRate
+            var offset = 0
+            while offset < padded.count {
+                try Task.checkCancellation()
+                let end = min(padded.count, offset + block)
+                _ = try await manager.process(samples: Array(padded[offset..<end]))
+                offset = end
             }
-            end = t.endTime
+            let result = try await manager.finishWithTokenTimings()
+            await manager.reset()
+            return AsrWordMerge.words(from: result.timings.map(Self.token), shift: pad)
+        } catch {
+            await manager.reset()
+            throw error
         }
-        flush()
-        return words
     }
+
+    private static func token(_ t: TokenTiming) -> AsrToken { AsrToken(text: t.token, start: t.startTime, end: t.endTime) }
 }

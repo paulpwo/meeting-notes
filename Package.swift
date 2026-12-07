@@ -1,7 +1,7 @@
 // swift-tools-version: 6.2
 // Meeting Notes: a native macOS app that records a meeting (microphone + everything the Mac plays),
 // then transcribes it on device and labels who said what. Processing runs fully local through
-// FluidAudio (Parakeet v3 ASR, offline diarization, LocalVQE echo cancellation).
+// FluidAudio (Nemotron multilingual and Parakeet v3 ASR, offline diarization, LocalVQE echo cancellation).
 import PackageDescription
 
 let swift5: [SwiftSetting] = [.swiftLanguageMode(.v5)]
