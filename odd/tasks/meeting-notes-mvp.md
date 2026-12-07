@@ -40,8 +40,15 @@ Objective: first native macOS app (SwiftUI) that records a meeting with a select
 - T6 Core: playback mix + word timings in transcripts (S10) — WA delegated (Sonnet), parallelism. DONE 22b83d6.
 - T7 App: Spanish-first, redesign, player and synced transcript (S9, S10 UI, S12) — WB delegated (Sonnet), parallelism. DONE e55ec4b.
 - T8 Insights extraction + decisions map view (S11) — WC delegated (Sonnet), parallelism. DONE 9909d73.
-- T9 ASR language research on a local copy of the real meeting (S13) — WD delegated read-only research. RUNNING.
-- T10 Integration, GUI review by the parent, judgment day round 2. Integration e55ec4b; GUI review fixes 77adfd2 (79 tests, 1 skipped, 0 failures; smoke 12/12); judgment round 2 RUNNING on 509939a..77adfd2.
+- T9 ASR language research on a local copy of the real meeting (S13) — WD delegated read-only research. DONE: Parakeet v3 language hint is only a script filter (no effect es/en); Nemotron Streaming Multilingual 0.6b with es-ES gave 0 % English function words on the 31 min meeting vs 8.1 % for v3, ~40-50x RTF, 589 MB, token timings. Adoption pending the owner's decision. Scratch and 3 rejected model caches deleted (4.0 → 1.1 GB).
+- T10 Integration, GUI review by the parent, judgment day round 2. Integration e55ec4b; GUI review fixes 77adfd2 (79 tests, 1 skipped, 0 failures; smoke 12/12); judgment round 2 DONE: APPROVED after fixes 23f480e + 2b30f5a (84 tests, 1 skipped, 0 failures; smoke 14/14).
+
+### Judgment ledger, round 2 (target 509939a..77adfd2)
+- C1 CONFIRMED CRITICAL (A+B): PlaybackAudio 16 kHz reader over-read; ~0.72 s lost per 30 s chunk, playback drifted ahead of the transcript. Fixed 23f480e (carry buffer, format epoch rebuild); real meeting playback rebuilt, measured offset 0.09 s constant at 1, 15 and 28 min.
+- Confirmed WARNINGs (A+B): raw mermaid in the Minutes tab; space bar stole focused controls; VoiceOver could not seek; PlayerModel stop() left in-flight loads. Fixed 23f480e.
+- Single-judge, chosen by the owner ("Grave + confirmadas + 4 riesgos"): NaN/inf trap in Int() (A), uncapped playback gain (A), NSNumber 0/1 read as Bool (B), stuck isScrubbing (A). Fixed 23f480e.
+- Re-judgment A+B: all closed; follow-ups fixed in 2b30f5a (rename action hidden by the combined VoiceOver element, MarkdownExporter.stamp trap, seek clears a stuck drag).
+- Open follow-ups (single judge, not chosen): overlapping-turn highlight (B), stale tick after seek (B), title lost when switching meeting mid-edit (B), re-creating minutes overwrites without warning (B), multi-word search highlight and per-card match cost (A), damaged playback.m4a not detected (A), all-or-nothing playback build (A).
 
 ## Log
 
