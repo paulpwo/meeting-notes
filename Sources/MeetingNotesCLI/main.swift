@@ -1,2 +1,221 @@
-// meeting-notes-cli: STUB, replaced by W1.
-print("meeting-notes-cli: not implemented yet")
+// meeting-notes-cli: the command-line face of MeetingNotesCore, used to test recording and
+// processing without the app (devices, record, process, enroll, minutes). Every command accepts
+// --store <dir> to use another session root.
+
+import Foundation
+import MeetingNotesCore
+
+let usage = """
+Usage: meeting-notes-cli <command> [options]
+
+Commands:
+  devices                         List input devices: default marker, transport, name, UID.
+  record                          Record a meeting; prints events as JSON lines, then the session id.
+      --title <text>              Session title.
+      --mic <uid>                 Microphone UID (default: the system default input).
+      --no-system                 Room mode: do not capture what the Mac plays.
+      --seconds <n>               Stop after n seconds (also stops on Ctrl+C or end of stdin).
+  process <session-id>            Transcribe a recorded session (writes transcript.json and .md).
+      --owner-name <name>         Label for the owner (default "Yo").
+      --voiceprint                Use the enrolled voice print to tell the owner from room voices.
+  process --folder <dir>          Process a spike-style folder (mic.wav, system.wav, events.jsonl).
+  enroll <audio-file>             Create the owner's voice print from about 20 s of speech.
+      --voiceprint-file <path>    Store the voice print here instead of the default location.
+  minutes <session-id>            Write minutes.md with the local claude CLI (sends the transcript to Anthropic).
+  help                            Show this text.
+
+Every command accepts:
+  --store <dir>                   Session root (default: ~/Library/Application Support/MeetingNotes/Sessions).
+"""
+
+/// Parsed command line: positional arguments, valued options and flags.
+struct Arguments {
+    var positional: [String] = []
+    var values: [String: String] = [:]
+    var flags: Set<String> = []
+
+    init(_ raw: [String], valued: Set<String>, flagNames: Set<String>) throws {
+        var i = 0
+        while i < raw.count {
+            let a = raw[i]
+            if valued.contains(a) {
+                guard i + 1 < raw.count else { throw CLIError("\(a) needs a value") }
+                values[a] = raw[i + 1]
+                i += 2
+            } else if flagNames.contains(a) {
+                flags.insert(a)
+                i += 1
+            } else if a.hasPrefix("--") {
+                throw CLIError("unknown option \(a)")
+            } else {
+                positional.append(a)
+                i += 1
+            }
+        }
+    }
+}
+
+struct CLIError: Error, CustomStringConvertible {
+    let description: String
+    init(_ d: String) { description = d }
+}
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write(Data("error: \(message)\n".utf8))
+    exit(1)
+}
+
+func jsonLine(_ object: [String: Any]) -> String {
+    let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
+    return String(decoding: data, as: UTF8.self)
+}
+
+func describe(_ event: RecorderEvent) -> String {
+    switch event {
+    case .levels(let l):
+        return jsonLine(["event": "levels", "micDBFS": Double(l.micDBFS), "systemDBFS": Double(l.systemDBFS),
+                         "micSilentSeconds": l.micSilentSeconds])
+    case .warning(let text): return jsonLine(["event": "warning", "message": text])
+    case .failed(let text): return jsonLine(["event": "failed", "message": text])
+    }
+}
+
+func storeFrom(_ args: Arguments) -> SessionStore {
+    args.values["--store"].map { SessionStore(root: URL(fileURLWithPath: $0, isDirectory: true)) } ?? SessionStore()
+}
+
+// MARK: Commands
+
+func runDevices(_ args: Arguments) {
+    for d in CoreAudioDeviceCatalog().inputDevices() {
+        print("\(d.isSystemDefault ? "*" : " ")\t\(d.transport.rawValue)\t\(d.name)\t\(d.id)")
+    }
+}
+
+func runRecord(_ args: Arguments) async {
+    let store = storeFrom(args)
+    let recorder = MeetingRecorder(store: store)
+    let options = RecordingOptions(micDeviceID: args.values["--mic"], captureSystemAudio: !args.flags.contains("--no-system"))
+    let seconds = args.values["--seconds"].flatMap(Double.init)
+    if args.values["--seconds"] != nil && seconds == nil { fail("--seconds needs a number") }
+
+    let session: MeetingSession
+    do {
+        session = try recorder.start(title: args.values["--title"], options: options) { event in print(describe(event)); fflush(stdout) }
+    } catch {
+        fail(error.localizedDescription)
+    }
+    print(jsonLine(["event": "started", "session": session.id, "mic": session.micDeviceName ?? ""]))
+    fflush(stdout)
+
+    // Stop on the timer, Ctrl+C or end of stdin, whichever comes first.
+    let stopSignal = AsyncStream<Void>.makeStream()
+    signal(SIGINT, SIG_IGN)
+    let sigint = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
+    sigint.setEventHandler { stopSignal.continuation.yield() }
+    sigint.resume()
+    if let seconds {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { stopSignal.continuation.yield() }
+    }
+    Thread.detachNewThread {
+        while FileHandle.standardInput.availableData.count > 0 {}
+        stopSignal.continuation.yield()
+    }
+    for await _ in stopSignal.stream { break }
+
+    do {
+        let finished = try await recorder.stop()
+        print(jsonLine(["event": "stopped", "duration": finished.duration, "micStartOffset": finished.micStartOffset]))
+        print(finished.id)
+    } catch {
+        fail(error.localizedDescription)
+    }
+}
+
+func runProcess(_ args: Arguments) async {
+    var labels = SpeakerLabels()
+    if let name = args.values["--owner-name"] { labels.owner = name }
+    var options = ProcessingOptions(labels: labels)
+    if args.flags.contains("--voiceprint") {
+        guard let print = VoicePrintStore().load() else { fail("no voice print enrolled; run: meeting-notes-cli enroll <audio-file>") }
+        options.ownerVoice = OwnerVoiceMatcher(print: print)
+    }
+    let store = storeFrom(args)
+    let processor = MeetingProcessor(store: store)
+    let progress: @Sendable (ProcessingStage) -> Void = { stage in FileHandle.standardError.write(Data("stage: \(stage.rawValue)\n".utf8)) }
+    do {
+        let transcript: Transcript
+        let outputFolder: URL
+        if let folder = args.values["--folder"] {
+            let url = URL(fileURLWithPath: folder, isDirectory: true)
+            let session = MeetingSession(id: url.lastPathComponent, title: url.lastPathComponent, startedAt: Date(), status: .recorded)
+            transcript = try await processor.process(folder: url, micStartOffset: SpikeFolder.micStartOffset(in: url),
+                                                     session: session, options: options, progress: progress)
+            outputFolder = url
+        } else {
+            guard let id = args.positional.first else { fail("process needs a session id or --folder <dir>") }
+            let session = try store.load(id: id)
+            transcript = try await processor.process(session, options: options, progress: progress)
+            outputFolder = store.folder(for: session)
+        }
+        print("\(transcript.turns.count) turns, speakers: \(transcript.speakers.joined(separator: ", "))")
+        print("transcript: \(outputFolder.appendingPathComponent(SessionFiles.transcriptMarkdown).path)")
+    } catch {
+        fail(error.localizedDescription)
+    }
+}
+
+func runEnroll(_ args: Arguments) async {
+    guard let path = args.positional.first else { fail("enroll needs an audio file") }
+    let voiceStore = args.values["--voiceprint-file"].map { VoicePrintStore(url: URL(fileURLWithPath: $0)) } ?? VoicePrintStore()
+    do {
+        let print = try await VoicePrintEnroller().enroll(audioURL: URL(fileURLWithPath: path))
+        try voiceStore.save(print)
+        Swift.print("voice print saved (\(String(format: "%.1f", print.seconds)) s of speech)")
+    } catch {
+        fail(error.localizedDescription)
+    }
+}
+
+func runMinutes(_ args: Arguments) async {
+    guard let id = args.positional.first else { fail("minutes needs a session id") }
+    guard let cli = ClaudeCLIMinutesGenerator.locateCLI() else { fail("the claude CLI was not found; install Claude Code first") }
+    let store = storeFrom(args)
+    do {
+        let session = try store.load(id: id)
+        guard let transcript = store.transcript(for: session) else { fail("session \(id) has no transcript; run process first") }
+        let text = try await ClaudeCLIMinutesGenerator(cliURL: cli).minutes(for: transcript, session: session)
+        let url = store.folder(for: session).appendingPathComponent(SessionFiles.minutes)
+        try text.write(to: url, atomically: true, encoding: .utf8)
+        print("minutes: \(url.path)")
+    } catch {
+        fail(error.localizedDescription)
+    }
+}
+
+// MARK: Entry point
+
+let raw = Array(CommandLine.arguments.dropFirst())
+guard let command = raw.first, command != "help", command != "--help", command != "-h" else {
+    print(usage)
+    exit(raw.isEmpty ? 1 : 0)
+}
+do {
+    let rest = Array(raw.dropFirst())
+    switch command {
+    case "devices":
+        runDevices(try Arguments(rest, valued: ["--store"], flagNames: []))
+    case "record":
+        await runRecord(try Arguments(rest, valued: ["--store", "--title", "--mic", "--seconds"], flagNames: ["--no-system"]))
+    case "process":
+        await runProcess(try Arguments(rest, valued: ["--store", "--owner-name", "--folder"], flagNames: ["--voiceprint"]))
+    case "enroll":
+        await runEnroll(try Arguments(rest, valued: ["--store", "--voiceprint-file"], flagNames: []))
+    case "minutes":
+        await runMinutes(try Arguments(rest, valued: ["--store"], flagNames: []))
+    default:
+        fail("unknown command \(command)\n\n\(usage)")
+    }
+} catch {
+    fail("\(error)\n\n\(usage)")
+}
