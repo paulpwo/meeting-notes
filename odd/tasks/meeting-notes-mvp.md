@@ -20,7 +20,16 @@ Objective: first native macOS app (SwiftUI) that records a meeting with a select
 - T2 Voice print + minutes generator (S4/S5) — W2 delegated (Sonnet), parallelism reason. DONE 1345eae: 18/18 tests; threshold 0.60 (owner >= 0.85, others <= 0.35 on 2 real voices + TTS); limit: diarizer may merge two similar voices into one ID.
 - T3 SwiftUI app + bundle script + localization (S1 UI/S7) — W3 delegated (Sonnet), parallelism reason. DONE 3ba59e6: .app builds, codesign ok, --smoke-test en/es ok; GUI never launched; device observer hook pending.
 - T4 Integration build, CLI end-to-end on spike sessions, app bundle smoke test (parent). DONE: full build green; swift test 48 run, 1 skipped (calibration needs a dir), 0 failures; device observer wired into AppModel; CLI process gains --voiceprint-file. E2E voice print on eco-sintetico + 3 TV sentences (Eddy) in the mic: without print all 3 under "Yo", with print all 3 under "En la sala 1", 4 owner sentences stay "Yo", remote stays "Persona 1". Open: the first word of each TV sentence is lost (gate onset or ASR).
-- T5 Judgment day: jd-judge-a + jd-judge-b blind review, fixes for confirmed severe findings (S8).
+- T5 Judgment day: jd-judge-a + jd-judge-b blind review, fixes for confirmed severe findings (S8). Round 1 on 7d13c45 done, ledger below; waiting for the owner's go before corrections.
+
+### Judgment ledger, round 1 (target 7d13c45)
+- C1 CONFIRMED CRITICAL (A+B): AppModel.handle(.failed) never calls recorder.stop(); mic engine, tap, aggregate, timer and WAV handles stay alive, Stop unreachable, next Record throws "already running" (AppModel.swift:178-188, MeetingRecorder.swift:154-157).
+- W1 both WARNING: MeetingProcessor saves the stale session snapshot after processing, losing title/speaker renames made meanwhile; transcript.md rendered with stale names.
+- W2 both WARNING: levels timer handler can save status .recording after stop() saved .recorded (cancel does not join); rec.session unsynchronized.
+- W3 both WARNING: Quit terminates without stopping an active recording.
+- W4 A WARNING / B SUGGESTION: start() leaks the mic WavWriter when the system sink fails to open.
+- Suspect (one judge): B cross-process crash detection rewrites a session the CLI is still recording; B CLI record stops at once when stdin is closed; A WavWriter counts samples after a write error (duration overstated); A room mode + voice print labels non-owner as "Persona N" (S3/S4 ambiguity); A enrolment surfaces the raw noSpeechDetected error and enrols ungated audio; A permission wait and engine start block the main actor.
+- Contradictions: none.
 
 ## Log
 

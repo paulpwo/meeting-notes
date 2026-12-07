@@ -76,6 +76,9 @@ public final class WavWriter: @unchecked Sendable {
     /// The first write error, if any (disk full, file removed).
     public var writeError: String? { lock.lock(); defer { lock.unlock() }; return failure }
 
+    /// Test seam: behaves as if the first write had failed.
+    func injectFailure(_ message: String) { lock.lock(); failure = message; lock.unlock() }
+
     /// Queues samples for writing.
     public func append(_ samples: [Int16]) {
         guard !samples.isEmpty else { return }

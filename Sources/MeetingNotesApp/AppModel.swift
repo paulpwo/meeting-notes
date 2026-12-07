@@ -96,6 +96,7 @@ final class AppModel: ObservableObject {
         refreshSessions()
         voicePrint = voicePrintStore.load()
         selectedSessionID = sessions.first?.id
+        AppDelegate.model = self
     }
 
     // MARK: Devices
@@ -168,6 +169,14 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Stops an active recording for app quit and waits for the files to be finalized. The session is
+    /// left recorded (processing starts again from the window later); processing in flight is not awaited.
+    func stopRecordingForQuit() async {
+        guard isRecording else { return }
+        _ = try? await recorder.stop()
+        finishRecording()
+    }
+
     private func finishRecording() {
         isRecording = false
         isStopping = false
@@ -182,6 +191,7 @@ final class AppModel: ObservableObject {
         case .warning(let text):
             recorderWarning = text
         case .failed(let text):
+            // The recorder has already stopped itself and kept what was captured; only the UI resets.
             finishRecording()
             errorMessage = trf("The recording stopped: %@", text)
             refreshSessions()

@@ -28,24 +28,28 @@ public final class MeetingProcessor: @unchecked Sendable {
     /// Processes a stored session and updates its status (processing, then processed or failed).
     public func process(_ session: MeetingSession, options: ProcessingOptions,
                         progress: @escaping @Sendable (ProcessingStage) -> Void) async throws -> Transcript {
-        var current = session
-        current.status = .processing
-        current.errorMessage = nil
-        try store.save(current)
+        try saveStatus(.processing, error: nil, for: session)
         do {
             let transcript = try await process(folder: store.folder(for: session),
                                                offsets: ChannelOffsets(micStartOffset: session.micStartOffset),
                                                micStartOffset: session.micStartOffset,
                                                session: session, options: options, progress: progress)
-            current.status = .processed
-            try store.save(current)
+            // Reload so a title or speaker rename made during the run survives; only the status changes.
+            try saveStatus(.processed, error: nil, for: session)
             return transcript
         } catch {
-            current.status = .failed
-            current.errorMessage = error.localizedDescription
-            try? store.save(current)
+            try? saveStatus(.failed, error: error.localizedDescription, for: session)
             throw error
         }
+    }
+
+    /// Saves a status change on the stored session, so edits made meanwhile (title, speaker names)
+    /// are kept: only status and errorMessage change. Falls back to the given snapshot when not stored.
+    func saveStatus(_ status: SessionStatus, error: String?, for snapshot: MeetingSession) throws {
+        var latest = (try? store.load(id: snapshot.id)) ?? snapshot
+        latest.status = status
+        latest.errorMessage = error
+        try store.save(latest)
     }
 
     /// Processes any folder holding mic.wav (and optionally system.wav); writes transcript.json,
@@ -111,7 +115,9 @@ public final class MeetingProcessor: @unchecked Sendable {
         let json = JSONEncoder()
         json.outputFormatting = [.prettyPrinted, .sortedKeys]
         try json.encode(transcript).write(to: folder.appendingPathComponent(SessionFiles.transcriptJSON), options: .atomic)
-        try MarkdownExporter.transcriptMarkdown(transcript, session: session)
+        // Names may have been edited during the run: render with the stored session, not the snapshot.
+        let latest = (try? store.load(id: session.id)) ?? session
+        try MarkdownExporter.transcriptMarkdown(transcript, session: latest)
             .write(to: folder.appendingPathComponent(SessionFiles.transcriptMarkdown), atomically: true, encoding: .utf8)
         progress(.done)
         return transcript

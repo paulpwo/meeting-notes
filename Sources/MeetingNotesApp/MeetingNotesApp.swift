@@ -18,13 +18,29 @@ enum MeetingNotesLauncher {
     }
 }
 
+/// Gives Quit (and logout) a chance to stop an active recording cleanly before the process ends.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Set by the app once the model exists.
+    @MainActor static var model: AppModel?
+
+    @MainActor
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model = Self.model, model.isRecording else { return .terminateNow }
+        Task { @MainActor in
+            await model.stopRecordingForQuit()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+}
+
 struct MeetingNotesApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel()
 
     var body: some Scene {
         MenuBarExtra {
-            MenuBarView(model: model)
-        } label: {
+            MenuBarView(model: model)        } label: {
             Image(systemName: model.isRecording ? "record.circle.fill" : "waveform.circle")
         }
         .menuBarExtraStyle(.window)
