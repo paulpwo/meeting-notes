@@ -19,8 +19,30 @@ public enum MinutesPrompt {
         }.joined(separator: "\n")
     }
 
+    /// Extra instructions for the decisions map: one fenced JSON block after the Markdown, matching
+    /// `MeetingInsights`. Ends with a blank line so it can sit before the meeting data.
+    static let insightsInstructions = """
+        After the Markdown, on a new line, append exactly one fenced code block labelled json (open it with \
+        ```json and close it with ```) and nothing after it. The block holds one JSON object and no other text:
+        {"topics":[{"id":"t1","title":"...","summary":"one sentence","start":75}],\
+        "decisions":[{"id":"d1","text":"...","topicID":"t1","madeBy":"name or null","at":75}],\
+        "tasks":[{"id":"a1","text":"...","owner":"name or null","ownerInferred":false,"due":"as said, or null",\
+        "decisionID":"d1 or null","topicID":"t1 or null","at":75}]}
+        Rules for the JSON:
+        - It describes the same decisions and tasks as the Markdown sections; do not add anything the transcript does not say.
+        - ids are unique short strings (t1, t2... for topics, d1... for decisions, a1... for tasks). topicID and \
+        decisionID must be ids that exist in the same object, or null. Use 3 to 8 topics, in the order discussed.
+        - start and at are numbers of seconds, taken from the [mm:ss] stamp of the turn where it was said \
+        (01:15 is 75); null when you are not sure.
+        - owner and madeBy are the display name exactly as it appears in the transcript labels; ownerInferred is \
+        true only when you inferred the owner. due is the deadline in the transcript's words, or null.
+        - Write titles, summaries and texts in the same language as the transcript.
+
+        """
+
     /// The full prompt: English instructions, output in the transcript's language.
-    public static func build(for transcript: Transcript, session: MeetingSession, ownerLabel: String = SpeakerLabels().owner) -> String {
+    public static func build(for transcript: Transcript, session: MeetingSession, ownerLabel: String = SpeakerLabels().owner,
+                             includeInsights: Bool = false) -> String {
         let ownerName = session.speakerNames[ownerLabel] ?? ownerLabel
         let names = transcript.speakers.map { session.speakerNames[$0] ?? $0 }
         let date = DateFormatter.minutesDate.string(from: session.startedAt)
@@ -50,7 +72,7 @@ public enum MinutesPrompt {
         8. "## Transcript quality": a short note on quality problems that affect reliability (recognition \
         errors, cut-off sentences, doubtful speaker labels).
 
-        Meeting: \(session.title)
+        \(includeInsights ? insightsInstructions : "")Meeting: \(session.title)
         Date: \(date)
         Participants (labels): \(names.joined(separator: ", "))
 
@@ -71,8 +93,8 @@ extension DateFormatter {
 
 /// Minutes through the local `claude` CLI. See the privacy note at the top of the file.
 public struct ClaudeCLIMinutesGenerator: MinutesGenerating {
-    private let cliURL: URL
-    private let timeout: TimeInterval
+    let cliURL: URL
+    let timeout: TimeInterval
 
     /// Where `claude` usually lives. GUI apps get a minimal PATH, so the fixed paths come first.
     public static func locateCLI() -> URL? {
@@ -91,7 +113,7 @@ public struct ClaudeCLIMinutesGenerator: MinutesGenerating {
     }
 
     /// Label of the owner in transcripts ("Yo" by default), so the minutes know who recorded.
-    private let ownerLabel: String
+    let ownerLabel: String
 
     public init(cliURL: URL, timeout: TimeInterval = 300, ownerLabel: String = SpeakerLabels().owner) {
         self.cliURL = cliURL
@@ -113,7 +135,7 @@ public struct ClaudeCLIMinutesGenerator: MinutesGenerating {
     }
 
     /// Runs `claude -p` non-interactively: prompt on stdin, no tools, nothing saved to disk.
-    private static func run(cli: URL, stdin prompt: String, timeout: TimeInterval) async throws -> String {
+    static func run(cli: URL, stdin prompt: String, timeout: TimeInterval) async throws -> String {
         let process = Process()
         process.executableURL = cli
         // Isolated from the owner's own Claude Code setup: only project settings are loaded and the run
