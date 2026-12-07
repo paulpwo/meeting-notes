@@ -1,12 +1,25 @@
-# Release: pushing a tag like v1.2.3 builds Meeting Notes on a macOS runner and publishes a GitHub
-# release with a .dmg, a .zip of the app, the command line tool and SHA-256 checksums.
+# Release: every push to main publishes a new version on its own. The next version comes from the
+# commits since the last v* tag (Conventional Commits): "feat!"/"BREAKING CHANGE" bumps the major,
+# "feat" the minor, anything else the patch. The workflow builds Meeting Notes on a macOS runner,
+# creates the tag and publishes a GitHub release with a .dmg, a .zip of the app, the command line
+# tool and SHA-256 checksums. Pushing a v* tag by hand publishes that exact version instead.
 # With the Developer ID and notary secrets set, the app is signed with Developer ID and notarized;
 # without them it is signed ad hoc (users then allow it once in Privacy & Security).
 name: Release
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "odd/**"
+
+# One release at a time, in push order.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -25,14 +38,38 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            LAST="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo v0.0.0)"
+            if [ "$(git rev-list "$LAST"..HEAD --count)" = "0" ]; then
+              echo "Nothing new since $LAST; no release."; echo "SKIP=1" >> "$GITHUB_ENV"; exit 0
+            fi
+            LOG="$(git log "$LAST"..HEAD --format='%s%n%b')"
+            IFS=. read -r MAJOR MINOR PATCH <<< "${LAST#v}"
+            if grep -qE '^[a-z]+(\([^)]*\))?!:|BREAKING CHANGE' <<< "$LOG"; then
+              MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0
+            elif grep -qE '^feat(\([^)]*\))?:' <<< "$LOG"; then
+              MINOR=$((MINOR + 1)); PATCH=0
+            else
+              PATCH=$((PATCH + 1))
+            fi
+            TAG="v$MAJOR.$MINOR.$PATCH"
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "Releasing $TAG"
+
       - name: Toolchain
+        if: env.SKIP != '1'
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           xcodebuild -version
           swift --version
 
       - name: Import the Developer ID certificate
-        if: env.DEVELOPER_ID_P12 != ''
+        if: env.SKIP != '1' && env.DEVELOPER_ID_P12 != ''
         run: |
           KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
           security create-keychain -p "" "$KEYCHAIN"
@@ -47,11 +84,12 @@ jobs:
           echo "HARDENED=1" >> "$GITHUB_ENV"
 
       - name: Build the app
+        if: env.SKIP != '1'
         env:
-          APP_VERSION: ${{ github.ref_name }}
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
           if [ -z "${SIGN_IDENTITY:-}" ]; then export SIGN_IDENTITY=-; fi
+          export APP_VERSION="$TAG"
           bash scripts/build-app.sh
           # The packaged app must find its resources inside itself, not in this runner's build folder.
           build/MeetingNotes.app/Contents/MacOS/MeetingNotes --smoke-test | tee smoke.json
@@ -60,11 +98,13 @@ jobs:
           ! grep -q '"ok":false' smoke.json
 
       - name: Build the command line tool
+        if: env.SKIP != '1'
         run: swift build -c release --product meeting-notes-cli
 
       - name: Package
+        if: env.SKIP != '1'
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${TAG#v}"
           mkdir -p dist dmg
           cp -R build/MeetingNotes.app dmg/
           ln -s /Applications dmg/Applications
@@ -77,20 +117,23 @@ jobs:
           tar -czf "dist/meeting-notes-cli-$VERSION-macos-arm64.tar.gz" -C "$STAGE" .
 
       - name: Notarize
-        if: env.DEVELOPER_ID_P12 != '' && env.NOTARY_APPLE_ID != ''
+        if: env.SKIP != '1' && env.DEVELOPER_ID_P12 != '' && env.NOTARY_APPLE_ID != ''
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${TAG#v}"
           codesign --force --timestamp -s "$SIGN_IDENTITY" "dist/MeetingNotes-$VERSION.dmg"
           xcrun notarytool submit "dist/MeetingNotes-$VERSION.dmg" --apple-id "$NOTARY_APPLE_ID" \
             --team-id "$NOTARY_TEAM_ID" --password "$NOTARY_PASSWORD" --wait
           xcrun stapler staple "dist/MeetingNotes-$VERSION.dmg"
 
       - name: Checksums
+        if: env.SKIP != '1'
         run: cd dist && shasum -a 256 * > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       - name: Publish the release
+        if: env.SKIP != '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "Meeting Notes $GITHUB_REF_NAME" --generate-notes --verify-tag
+          # Creates the tag on this commit when it does not exist yet (automatic releases).
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" \
+            --title "Meeting Notes $TAG" --generate-notes

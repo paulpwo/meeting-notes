@@ -122,12 +122,11 @@ is how the screenshots above were made with sample data only.
 
 ## Releases
 
-Pushing a tag that starts with `v` builds the app on GitHub Actions and publishes a release with the
-`.dmg`, a `.zip` of the app, the command line tool and SHA-256 checksums:
-
-```
-git tag v0.2.0 && git push origin v0.2.0
-```
+Releases publish themselves. Every push to `main` (except docs-only changes) builds the app on GitHub
+Actions, picks the next version from the commit messages since the last tag (Conventional Commits:
+`fix:` → patch, `feat:` → minor, `feat!:` or `BREAKING CHANGE` → major), creates the tag and publishes
+a release with the `.dmg`, a `.zip` of the app, the command line tool and SHA-256 checksums.
+Pushing a `v*` tag by hand publishes that exact version instead.
 
 If the repository has the secrets `DEVELOPER_ID_P12` (base64), `DEVELOPER_ID_P12_PASSWORD`,
 `NOTARY_APPLE_ID`, `NOTARY_PASSWORD` (app-specific password) and `NOTARY_TEAM_ID`, the workflow signs
