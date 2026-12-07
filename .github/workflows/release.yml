@@ -53,7 +53,11 @@ jobs:
         run: |
           if [ -z "${SIGN_IDENTITY:-}" ]; then export SIGN_IDENTITY=-; fi
           bash scripts/build-app.sh
-          build/MeetingNotes.app/Contents/MacOS/MeetingNotes --smoke-test
+          # The packaged app must find its resources inside itself, not in this runner's build folder.
+          build/MeetingNotes.app/Contents/MacOS/MeetingNotes --smoke-test | tee smoke.json
+          grep -q '"resourceBundleInsideApp":true' smoke.json
+          grep -q '"resourceBundleFound":true' smoke.json
+          ! grep -q '"ok":false' smoke.json
 
       - name: Build the command line tool
         run: swift build -c release --product meeting-notes-cli

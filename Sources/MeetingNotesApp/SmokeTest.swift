@@ -18,9 +18,12 @@ enum SmokeTest {
         let found = locateBundle()
         report["resourceBundleFound"] = found != nil
         report["resourceBundlePath"] = found?.path ?? ""
+        // A packaged app must use the bundle inside itself, never the build folder of this machine.
+        report["resourceBundleInUse"] = AppResources.bundle.bundleURL.path
+        report["resourceBundleInsideApp"] = Bundle.main.bundleURL.pathExtension != "app" || AppResources.isInsideApp
         if found != nil {
             // Same bundle the app uses for its interface text.
-            let bundle = Bundle.module
+            let bundle = AppResources.bundle
             func value(_ key: String, language: String) -> String {
                 guard let path = bundle.path(forResource: language, ofType: "lproj"), let sub = Bundle(path: path) else { return "" }
                 return sub.localizedString(forKey: key, value: "<missing>", table: nil)

@@ -47,6 +47,27 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     }
 }
 
+/// The app's resource bundle. Inside the .app it is Contents/Resources/MeetingNotes_MeetingNotesApp.bundle;
+/// the generated Bundle.module accessor only looks next to the executable's bundle root and in the
+/// build folder of the machine that compiled it, so a downloaded app crashed on launch. Bundle.module
+/// stays the last resort for "swift run".
+enum AppResources {
+    static let bundleName = "MeetingNotes_MeetingNotesApp.bundle"
+
+    static let bundle: Bundle = {
+        let candidates = [Bundle.main.resourceURL, Bundle.main.bundleURL].compactMap { $0?.appendingPathComponent(bundleName) }
+        for url in candidates {
+            if let found = Bundle(url: url) { return found }
+        }
+        return Bundle.module
+    }()
+
+    /// True when the bundle in use lives inside the running app (what a downloaded release needs).
+    static var isInsideApp: Bool {
+        bundle.bundleURL.resolvingSymlinksInPath().path.hasPrefix(Bundle.main.bundleURL.resolvingSymlinksInPath().path)
+    }
+}
+
 /// Sub-bundles of the resource bundle, one per language (Resources/<code>.lproj).
 private enum LanguageBundles {
     private static let lock = NSLock()
@@ -55,7 +76,7 @@ private enum LanguageBundles {
     static func bundle(for language: AppLanguage) -> Bundle {
         lock.lock(); defer { lock.unlock() }
         if let cached = cache[language] { return cached }
-        let resolved = Bundle.module.path(forResource: language.rawValue, ofType: "lproj").flatMap(Bundle.init(path:)) ?? Bundle.module
+        let resolved = AppResources.bundle.path(forResource: language.rawValue, ofType: "lproj").flatMap(Bundle.init(path:)) ?? AppResources.bundle
         cache[language] = resolved
         return resolved
     }
