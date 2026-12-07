@@ -92,6 +92,10 @@ public enum SessionFiles {
     public static let transcriptJSON = "transcript.json"
     public static let transcriptMarkdown = "transcript.md"
     public static let minutes = "minutes.md"
+    /// Both channels mixed on one timeline for listening (mic raw, not gated, plus system).
+    public static let playback = "playback.m4a"
+    /// Topics, decisions and tasks extracted with the minutes; drives the decisions map.
+    public static let insights = "insights.json"
 }
 
 /// One recorded meeting. Sessions hold real meeting content: nothing in the app deletes them.
@@ -137,13 +141,31 @@ public struct TranscriptTurn: Codable, Hashable, Sendable {
     public var end: Double
     public var text: String
     public var channel: Channel
+    /// Word timings on the meeting timeline, for highlighting the word being played. Absent in
+    /// transcripts written before playback existed; then the whole turn is highlighted.
+    public var words: [TranscriptWord]?
 
-    public init(speaker: String, start: Double, end: Double, text: String, channel: Channel) {
+    public init(speaker: String, start: Double, end: Double, text: String, channel: Channel,
+                words: [TranscriptWord]? = nil) {
         self.speaker = speaker
         self.start = start
         self.end = end
         self.text = text
         self.channel = channel
+        self.words = words
+    }
+}
+
+/// One recognized word with its time on the meeting timeline (seconds).
+public struct TranscriptWord: Codable, Hashable, Sendable {
+    public var text: String
+    public var start: Double
+    public var end: Double
+
+    public init(text: String, start: Double, end: Double) {
+        self.text = text
+        self.start = start
+        self.end = end
     }
 }
 
@@ -210,6 +232,58 @@ public struct ProcessingOptions: Sendable {
     public init(labels: SpeakerLabels = SpeakerLabels(), ownerVoice: (any OwnerVoiceMatching)? = nil) {
         self.labels = labels
         self.ownerVoice = ownerVoice
+    }
+}
+
+// MARK: - Insights (decisions map)
+
+/// Structured content of a meeting, extracted together with the minutes. Times are seconds on the
+/// meeting timeline when the model could place them (nil otherwise), so the map can jump the
+/// player to the moment something was said.
+public struct MeetingInsights: Codable, Sendable, Equatable {
+    public struct Topic: Codable, Hashable, Sendable, Identifiable {
+        public var id: String
+        public var title: String
+        public var summary: String
+        public var start: Double?
+        public init(id: String, title: String, summary: String, start: Double? = nil) {
+            self.id = id; self.title = title; self.summary = summary; self.start = start
+        }
+    }
+    public struct Decision: Codable, Hashable, Sendable, Identifiable {
+        public var id: String
+        public var text: String
+        public var topicID: String?
+        public var madeBy: String?
+        public var at: Double?
+        public init(id: String, text: String, topicID: String? = nil, madeBy: String? = nil, at: Double? = nil) {
+            self.id = id; self.text = text; self.topicID = topicID; self.madeBy = madeBy; self.at = at
+        }
+    }
+    public struct ActionItem: Codable, Hashable, Sendable, Identifiable {
+        public var id: String
+        public var text: String
+        /// Display name of the person responsible, as the transcript names them.
+        public var owner: String?
+        /// True when the owner is inferred rather than stated.
+        public var ownerInferred: Bool
+        public var due: String?
+        public var decisionID: String?
+        public var topicID: String?
+        public var at: Double?
+        public init(id: String, text: String, owner: String? = nil, ownerInferred: Bool = false, due: String? = nil,
+                    decisionID: String? = nil, topicID: String? = nil, at: Double? = nil) {
+            self.id = id; self.text = text; self.owner = owner; self.ownerInferred = ownerInferred; self.due = due
+            self.decisionID = decisionID; self.topicID = topicID; self.at = at
+        }
+    }
+
+    public var topics: [Topic]
+    public var decisions: [Decision]
+    public var tasks: [ActionItem]
+
+    public init(topics: [Topic] = [], decisions: [Decision] = [], tasks: [ActionItem] = []) {
+        self.topics = topics; self.decisions = decisions; self.tasks = tasks
     }
 }
 
