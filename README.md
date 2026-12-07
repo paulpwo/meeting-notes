@@ -1,65 +1,147 @@
-# Meeting Notes
+<p align="center">
+  <img src="docs/images/icon.png" width="128" alt="Meeting Notes icon">
+</p>
 
-A native macOS app that records a meeting, transcribes it on your Mac and labels who said what.
+<h1 align="center">Meeting Notes</h1>
 
-## What it does
+<p align="center">
+  <b>Record, transcribe and understand your meetings, entirely on your Mac.</b><br>
+  Native SwiftUI app for macOS · Spanish-first · on-device speech recognition · who said what · synced playback · AI minutes and a decisions map
+</p>
 
-- Records your microphone and everything the Mac plays (the other participants of a call) as two channels. Turn "Record system audio" off for an in-person meeting.
-- Lets you pick the microphone: the system default is preselected, and every other input (built-in, USB, Bluetooth, virtual) is listed with its transport. Your choice is saved.
-- Processes the recording after the meeting, fully on the Mac: echo removal, speech recognition (Nemotron Streaming Multilingual 0.6b with the Spanish hint es-ES by default, Parakeet TDT v3 as the alternative and automatic fallback; choose, download or delete the models in Settings, or with `meeting-notes-cli models`) and speaker identification. With a voice print enrolled in Settings, your voice is labelled with your name and other people in the room are labelled separately.
-- Shows a transcript with timestamps and one color per speaker. Click a speaker label to rename it ("Persona 1" to "Santi"); `transcript.md` is rewritten with the new names.
-- Writes meeting minutes (summary, participants, decisions, tasks) only when you ask, through the local `claude` command.
-- The interface is in English and Spanish.
+<p align="center">
+  <a href="https://github.com/paulpwo/meeting-notes/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/paulpwo/meeting-notes?label=download&color=E8705F"></a>
+  <img alt="macOS 14.2+" src="https://img.shields.io/badge/macOS-14.2%2B-black">
+  <img alt="Apple silicon" src="https://img.shields.io/badge/Apple%20silicon-arm64-9E61F2">
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache%202.0-blue"></a>
+</p>
 
-The app never deletes a session or its audio. Processing again overwrites only derived files (`mic.clean.wav`, `transcript.*`, `minutes.md`).
+![Meeting Notes in dark mode, playing a meeting with the spoken word highlighted](docs/images/hero-dark.png)
 
-## Requirements
+## Why
 
-- macOS 14.2 or later, Apple silicon recommended.
-- Xcode with Swift 6.2 to build.
-- Optional: the `claude` command line tool (Claude Code) for minutes.
-- Permissions asked on first use: Microphone, and System Audio Recording for the Mac's output.
+Meeting tools either upload your audio to someone else's server or give you a wall of text with no
+idea who said what. Meeting Notes records the call (your microphone **and** everything the Mac plays,
+so Meet, Teams or Zoom participants are captured too), transcribes it **on your Mac**, separates the
+speakers, and lets you listen back with the transcript following the audio word by word.
 
-## Build
+## Features
+
+- **Two-channel capture**: your microphone plus the Mac's output (other call participants). Turn system
+  audio off for in-person meetings. Pick any input: built-in, USB, Bluetooth or virtual.
+- **On-device transcription**: Nemotron Streaming Multilingual 0.6b with a Spanish hint (no English
+  words slipping into Spanish meetings) or Parakeet TDT v3. Download, delete and switch models in
+  Settings.
+- **Who said what**: speaker diarization on both channels, echo removal, and an optional **voice print**
+  so only your voice is labelled with your name and other people in the room are labelled apart.
+  Rename any speaker with a click.
+- **Synced player**: play, seek, 15 s skips and speed; the transcript scrolls with the audio and
+  highlights the current turn and the word being spoken. Click any word to jump there.
+- **Minutes and decisions map** (optional): summary, decisions, tasks with owners and due dates, and an
+  interactive map linking topics → decisions → tasks → people. Written by your local
+  [Claude Code](https://claude.com/claude-code) only when you confirm; only the transcript text is sent,
+  never the audio.
+- **Made to be read**: deep dark mode, light mode, your choice of font and text size, Spanish and
+  English interface.
+
+| Decisions map | Minutes |
+|---|---|
+| ![Decisions map](docs/images/decisions-map.png) | ![Minutes](docs/images/minutes.png) |
+
+| Processing | Menu bar | Settings |
+|---|---|---|
+| ![Processing animation](docs/images/processing.png) | ![Menu bar recorder](docs/images/menubar.png) | ![Settings](docs/images/settings.png) |
+
+<details>
+<summary>Light mode</summary>
+
+![Meeting Notes in light mode](docs/images/hero-light.png)
+</details>
+
+## Install
+
+1. Download **`MeetingNotes-<version>.dmg`** from the [latest release](https://github.com/paulpwo/meeting-notes/releases/latest).
+2. Open it and drag **Meeting Notes** to **Applications**.
+3. The release builds are not notarized by Apple yet, so the first launch is blocked. Either open
+   **System Settings → Privacy & Security** and click **Open Anyway**, or run:
+
+   ```
+   xattr -dr com.apple.quarantine /Applications/MeetingNotes.app
+   ```
+
+4. Open the app. It lives in the menu bar (waveform icon): press the big button to record.
+5. In **Settings → Transcription model**, download a model (Nemotron is recommended for Spanish).
+   macOS asks for **Microphone** and **System Audio Recording** permission the first time you record.
+
+Requirements: macOS 14.2 or later on Apple silicon. Minutes need the `claude` command line tool
+(Claude Code) installed and signed in; everything else works without it.
+
+## Privacy
+
+Recording, echo removal, transcription and speaker identification run locally; no audio ever leaves
+the Mac. The speech models are downloaded once from Hugging Face. The only thing that can leave is the
+transcript text, and only when you press **Create minutes with AI** and confirm. The app never deletes a
+recording: processing again only rewrites derived files.
+
+## Build from source
+
+Requires Xcode with Swift 6.2.
 
 ```
-scripts/build-app.sh
-```
-
-This builds the release binary, assembles `build/MeetingNotes.app` (with its resource bundle and Info.plist) and signs it ad hoc. The script prints the app path. Check the bundle without opening any window or asking for permissions:
-
-```
+scripts/build-app.sh                      # builds and signs build/MeetingNotes.app
 build/MeetingNotes.app/Contents/MacOS/MeetingNotes --smoke-test
+swift test
 ```
 
-## Command line
+The script signs with your Apple Development identity when it finds one (so macOS keeps the
+microphone permission between builds) and ad hoc otherwise. `SIGN_IDENTITY`, `APP_VERSION`,
+`AUTHOR_NAME` and `AUTHOR_EMAIL` override the defaults.
 
-`meeting-notes-cli` exercises the same core without the app:
+### Command line
+
+`meeting-notes-cli` runs the same core without the app (also attached to each release):
 
 ```
-swift run meeting-notes-cli help
 swift run meeting-notes-cli devices
 swift run meeting-notes-cli record --seconds 30
-swift run meeting-notes-cli process <session-id>
+swift run meeting-notes-cli process <session-id> [--asr nemotron|parakeet]
+swift run meeting-notes-cli models [download|delete|use <engine>]
 swift run meeting-notes-cli enroll voice.wav
 swift run meeting-notes-cli minutes <session-id>
 ```
 
-Every command accepts `--store <dir>` to use another session folder, which is handy for tests.
+Every command accepts `--store <dir>`. The app reads `MEETING_NOTES_SESSIONS_DIR` the same way, which
+is how the screenshots above were made with sample data only.
 
-## Where things live
+### Where things live
 
-- Sessions: `~/Library/Application Support/MeetingNotes/Sessions/<date_time>/` with `mic.wav`, `system.wav`, `mic.clean.wav`, `transcript.json`, `transcript.md`, `minutes.md` and `session.json`.
-- Voice print: `~/Library/Application Support/MeetingNotes/voiceprint.json`.
-- Settings (microphone, owner name) are stored in the app's preferences.
+- Sessions: `~/Library/Application Support/MeetingNotes/Sessions/<date_time>/` (`mic.wav`,
+  `system.wav`, `transcript.json`, `transcript.md`, `minutes.md`, `insights.json`, `playback.m4a`, `session.json`).
+- Voice print and active model: `~/Library/Application Support/MeetingNotes/`.
+- Speech models: `~/Library/Application Support/FluidAudio/Models/`.
 
-## Privacy
+## Releases
 
-Recording, echo removal, transcription and speaker identification all run locally; no audio leaves the Mac. The only thing that can leave is the transcript text, and only when you press "Generate minutes" and confirm: it is sent to Anthropic through the local `claude` command. Nothing is sent automatically. The speech models are downloaded once on first processing.
+Pushing a tag that starts with `v` builds the app on GitHub Actions and publishes a release with the
+`.dmg`, a `.zip` of the app, the command line tool and SHA-256 checksums:
+
+```
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+If the repository has the secrets `DEVELOPER_ID_P12` (base64), `DEVELOPER_ID_P12_PASSWORD`,
+`NOTARY_APPLE_ID`, `NOTARY_PASSWORD` (app-specific password) and `NOTARY_TEAM_ID`, the workflow signs
+with Developer ID and notarizes, so step 3 of the install is no longer needed.
+
+## Built with
+
+[FluidAudio](https://github.com/FluidInference/FluidAudio) (Core ML speech models), NVIDIA Nemotron and
+Parakeet, pyannote speaker diarization, LocalVQE echo removal, SwiftUI and Core Audio process taps.
 
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE). The speech models are not part of this repository: the
-app downloads them on first use, and each keeps its own license (Nemotron: OpenMDW 1.1, Parakeet v3
-and the diarization models: CC-BY 4.0, LocalVQE and FluidAudio: Apache 2.0). See [NOTICE](NOTICE)
-for the attributions.
+Apache License 2.0, see [LICENSE](LICENSE). The speech models are not part of this repository: the app
+downloads them on first use and each keeps its own license (Nemotron: OpenMDW 1.1; Parakeet v3 and the
+diarization models: CC-BY 4.0; LocalVQE and FluidAudio: Apache 2.0). See [NOTICE](NOTICE).
+
+Made by Paul Osinga.

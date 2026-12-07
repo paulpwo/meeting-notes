@@ -8,8 +8,13 @@
 import Foundation
 
 public final class SessionStore: @unchecked Sendable {
+    /// ~/Library/Application Support/MeetingNotes/Sessions, or the folder in the
+    /// MEETING_NOTES_SESSIONS_DIR environment variable (demos and screenshots with sample data only).
     public static var defaultRoot: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        if let custom = ProcessInfo.processInfo.environment["MEETING_NOTES_SESSIONS_DIR"], !custom.isEmpty {
+            return URL(fileURLWithPath: (custom as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("MeetingNotes/Sessions", isDirectory: true)
     }
 

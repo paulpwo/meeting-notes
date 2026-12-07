@@ -1,0 +1,92 @@
+# Release: pushing a tag like v1.2.3 builds Meeting Notes on a macOS runner and publishes a GitHub
+# release with a .dmg, a .zip of the app, the command line tool and SHA-256 checksums.
+# With the Developer ID and notary secrets set, the app is signed with Developer ID and notarized;
+# without them it is signed ad hoc (users then allow it once in Privacy & Security).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    env:
+      DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+      DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+      NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+      NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+      NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Toolchain
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version
+          swift --version
+
+      - name: Import the Developer ID certificate
+        if: env.DEVELOPER_ID_P12 != ''
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          security create-keychain -p "" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "" "$KEYCHAIN"
+          echo "$DEVELOPER_ID_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "HARDENED=1" >> "$GITHUB_ENV"
+
+      - name: Build the app
+        env:
+          APP_VERSION: ${{ github.ref_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ -z "${SIGN_IDENTITY:-}" ]; then export SIGN_IDENTITY=-; fi
+          bash scripts/build-app.sh
+          build/MeetingNotes.app/Contents/MacOS/MeetingNotes --smoke-test
+
+      - name: Build the command line tool
+        run: swift build -c release --product meeting-notes-cli
+
+      - name: Package
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p dist dmg
+          cp -R build/MeetingNotes.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "Meeting Notes" -srcfolder dmg -ov -format UDZO "dist/MeetingNotes-$VERSION.dmg"
+          ditto -c -k --keepParent build/MeetingNotes.app "dist/MeetingNotes-$VERSION-macOS.zip"
+          BIN="$(swift build -c release --show-bin-path)"
+          STAGE="$RUNNER_TEMP/cli" && mkdir -p "$STAGE"
+          cp "$BIN/meeting-notes-cli" "$STAGE/"
+          for bundle in "$BIN"/*.bundle; do [ -e "$bundle" ] && cp -R "$bundle" "$STAGE/"; done
+          tar -czf "dist/meeting-notes-cli-$VERSION-macos-arm64.tar.gz" -C "$STAGE" .
+
+      - name: Notarize
+        if: env.DEVELOPER_ID_P12 != '' && env.NOTARY_APPLE_ID != ''
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          codesign --force --timestamp -s "$SIGN_IDENTITY" "dist/MeetingNotes-$VERSION.dmg"
+          xcrun notarytool submit "dist/MeetingNotes-$VERSION.dmg" --apple-id "$NOTARY_APPLE_ID" \
+            --team-id "$NOTARY_TEAM_ID" --password "$NOTARY_PASSWORD" --wait
+          xcrun stapler staple "dist/MeetingNotes-$VERSION.dmg"
+
+      - name: Checksums
+        run: cd dist && shasum -a 256 * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "Meeting Notes $GITHUB_REF_NAME" --generate-notes --verify-tag

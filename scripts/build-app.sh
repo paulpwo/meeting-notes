@@ -18,8 +18,8 @@ cp "$ROOT/Packaging/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 # About panel: the author's name and email, from AUTHOR_NAME / AUTHOR_EMAIL or the git identity,
 # so no personal address is hardcoded in the repository.
-AUTHOR_NAME="${AUTHOR_NAME:-$(git -C "$ROOT" config user.name || true)}"
-AUTHOR_EMAIL="${AUTHOR_EMAIL:-$(git -C "$ROOT" config user.email || true)}"
+AUTHOR_NAME="${AUTHOR_NAME:-$(git -C "$ROOT" config user.name || git -C "$ROOT" log -1 --format=%an || true)}"
+AUTHOR_EMAIL="${AUTHOR_EMAIL:-$(git -C "$ROOT" config user.email || git -C "$ROOT" log -1 --format=%ae || true)}"
 /usr/libexec/PlistBuddy -c "Add :NSHumanReadableCopyright string © $(date +%Y) $AUTHOR_NAME" "$APP/Contents/Info.plist"
 cat > "$APP/Contents/Resources/Credits.html" <<HTML
 <!DOCTYPE html><html><head><meta charset="utf-8"><style>
@@ -38,10 +38,21 @@ for bundle in "$BIN_DIR"/*.bundle; do
     cp -R "$bundle" "$APP/Contents/Resources/"
 done
 
+# Release builds pass the tag ("v1.2.3" or "1.2.3") as APP_VERSION.
+if [[ -n "${APP_VERSION:-}" ]]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${APP_VERSION#v}" "$APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER:-1}" "$APP/Contents/Info.plist"
+fi
+
 # Sign with a stable identity when one exists: macOS keeps the microphone and system-audio
 # permissions only while the signature's identity stays the same, so an ad-hoc signature ("-")
 # makes it ask again after every build. Override with SIGN_IDENTITY="<name>" or SIGN_IDENTITY=-.
 IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development|Developer ID Application/ {print $2; exit}')}"
-codesign --force --deep -s "${IDENTITY:--}" "$APP"
+# HARDENED=1 adds the hardened runtime and the entitlements notarization needs (Developer ID).
+SIGN_FLAGS=()
+if [[ "${HARDENED:-0}" == "1" ]]; then
+    SIGN_FLAGS=(--options runtime --timestamp --entitlements "$ROOT/Packaging/MeetingNotes.entitlements")
+fi
+codesign --force --deep "${SIGN_FLAGS[@]+"${SIGN_FLAGS[@]}"}" -s "${IDENTITY:--}" "$APP"
 echo "signed with: ${IDENTITY:--}" >&2
 echo "$APP"
