@@ -1,0 +1,380 @@
+// AppModel.swift
+//
+// The single source of truth the menu bar item, the main window and the settings window share:
+// devices and the saved microphone choice, the recording state with live levels, the session list,
+// per-session processing progress, the owner's name and the voice print. It owns the core objects
+// (store, recorder, processor) and never deletes a session or its audio (S6).
+
+import AppKit
+import Foundation
+import MeetingNotesCore
+
+/// Progress of the voice print enrolment flow in Settings.
+enum VoicePrintTask: Equatable {
+    case idle, recording, enrolling
+    case failed(String)
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    // MARK: Core objects
+    let store: SessionStore
+    private let recorder: MeetingRecorder
+    private let processor: MeetingProcessor
+    private let catalog: AudioDeviceListing
+    private let voicePrintStore: VoicePrintStore
+    private let defaults = UserDefaults.standard
+
+    // MARK: Devices and settings
+    @Published private(set) var devices: [AudioInputDevice] = []
+    /// UID of the saved microphone; nil means "System default".
+    @Published var selectedMicID: String? {
+        didSet {
+            defaults.set(selectedMicID, forKey: Keys.micID)
+            if let id = selectedMicID, let device = devices.first(where: { $0.id == id }) {
+                savedMicName = device.name
+                defaults.set(device.name, forKey: Keys.micName)
+            }
+        }
+    }
+    /// Name remembered for the saved microphone, to show it when it is not connected.
+    @Published private(set) var savedMicName: String?
+    @Published var captureSystemAudio: Bool { didSet { defaults.set(captureSystemAudio, forKey: Keys.captureSystem) } }
+    @Published var ownerName: String { didSet { defaults.set(ownerName, forKey: Keys.ownerName) } }
+
+    // MARK: Recording state
+    @Published private(set) var isRecording = false
+    @Published private(set) var isStopping = false
+    @Published private(set) var levels = ChannelLevels(micDBFS: -160, systemDBFS: -160, micSilentSeconds: 0)
+    @Published private(set) var elapsed: TimeInterval = 0
+    @Published private(set) var recorderWarning: String?
+    @Published private(set) var fallbackNotice: String?
+    @Published var errorMessage: String?
+    private var elapsedTask: Task<Void, Never>?
+
+    // MARK: Sessions
+    @Published private(set) var sessions: [MeetingSession] = []
+    @Published var selectedSessionID: String?
+    @Published private(set) var stages: [String: ProcessingStage] = [:]
+    @Published private(set) var processingErrors: [String: String] = [:]
+    /// Bumped whenever a session's files change, so open views reload them.
+    @Published private(set) var contentRevision = 0
+    @Published private(set) var generatingMinutes: Set<String> = []
+
+    // MARK: Voice print
+    @Published private(set) var voicePrint: VoicePrint?
+    @Published private(set) var voicePrintTask: VoicePrintTask = .idle
+    @Published private(set) var voicePrintRemaining = 0
+    private var voicePrintJob: Task<Void, Never>?
+    static let voicePrintSeconds = 20
+
+    private enum Keys {
+        static let micID = "selectedMicID"
+        static let micName = "selectedMicName"
+        static let captureSystem = "captureSystemAudio"
+        static let ownerName = "ownerName"
+    }
+
+    init() {
+        let store = SessionStore()
+        self.store = store
+        recorder = MeetingRecorder(store: store)
+        processor = MeetingProcessor(store: store)
+        catalog = CoreAudioDeviceCatalog()
+        voicePrintStore = VoicePrintStore()
+        defaults.register(defaults: [Keys.captureSystem: true, Keys.ownerName: "Yo"])
+        selectedMicID = defaults.string(forKey: Keys.micID)
+        savedMicName = defaults.string(forKey: Keys.micName)
+        captureSystemAudio = defaults.bool(forKey: Keys.captureSystem)
+        ownerName = defaults.string(forKey: Keys.ownerName) ?? "Yo"
+        refreshDevices()
+        refreshSessions()
+        voicePrint = voicePrintStore.load()
+        selectedSessionID = sessions.first?.id
+    }
+
+    // MARK: Devices
+
+    /// Reloads the input device list. Called when a picker appears and from the Refresh button.
+    /// HOOK(device-observer): once Core has a public device-change observer, subscribe to it here
+    /// (in init) and call this method from its callback; nothing else needs to change.
+    func refreshDevices() {
+        devices = catalog.inputDevices()
+    }
+
+    var systemDefaultDevice: AudioInputDevice? { devices.first(where: { $0.isSystemDefault }) }
+
+    /// True when the saved microphone is no longer connected.
+    var savedMicUnavailable: Bool {
+        guard let id = selectedMicID else { return false }
+        return !devices.contains(where: { $0.id == id })
+    }
+
+    /// The microphone UID a recording will use: the saved one if connected, else nil (system default).
+    var effectiveMicID: String? { savedMicUnavailable ? nil : selectedMicID }
+
+    // MARK: Recording
+
+    /// Warning shown in the menu: a silent microphone, or anything the recorder reported.
+    var visibleWarning: String? {
+        if isRecording && levels.micSilentSeconds > 5 {
+            return tr("The microphone is delivering silence. Check that the right microphone is selected and not muted.")
+        }
+        return recorderWarning
+    }
+
+    func startRecording() {
+        guard !isRecording, !isStopping, voicePrintTask == .idle || isFailedVoicePrint else { return }
+        refreshDevices()
+        errorMessage = nil
+        recorderWarning = nil
+        fallbackNotice = savedMicUnavailable
+            ? trf("The saved microphone (%@) is not connected. Recording with the system default instead.", savedMicName ?? "?")
+            : nil
+        let options = RecordingOptions(micDeviceID: effectiveMicID, captureSystemAudio: captureSystemAudio)
+        do {
+            let session = try recorder.start(title: nil, options: options) { [weak self] event in
+                Task { @MainActor in self?.handle(event) }
+            }
+            isRecording = true
+            levels = ChannelLevels(micDBFS: -160, systemDBFS: -160, micSilentSeconds: 0)
+            startElapsedTimer(from: Date())
+            refreshSessions()
+            selectedSessionID = session.id
+        } catch {
+            errorMessage = trf("Could not start recording: %@", error.localizedDescription)
+        }
+    }
+
+    func stopRecording() {
+        guard isRecording, !isStopping else { return }
+        isStopping = true
+        Task {
+            do {
+                let session = try await recorder.stop()
+                finishRecording()
+                refreshSessions()
+                selectedSessionID = session.id
+                process(session)
+            } catch {
+                finishRecording()
+                refreshSessions()
+                errorMessage = trf("Could not stop recording cleanly: %@", error.localizedDescription)
+            }
+        }
+    }
+
+    private func finishRecording() {
+        isRecording = false
+        isStopping = false
+        elapsedTask?.cancel()
+        levels = ChannelLevels(micDBFS: -160, systemDBFS: -160, micSilentSeconds: 0)
+    }
+
+    private func handle(_ event: RecorderEvent) {
+        switch event {
+        case .levels(let value):
+            levels = value
+        case .warning(let text):
+            recorderWarning = text
+        case .failed(let text):
+            finishRecording()
+            errorMessage = trf("The recording stopped: %@", text)
+            refreshSessions()
+        }
+    }
+
+    private func startElapsedTimer(from start: Date) {
+        elapsedTask?.cancel()
+        elapsed = 0
+        elapsedTask = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.elapsed = Date().timeIntervalSince(start)
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+        }
+    }
+
+    // MARK: Sessions and processing
+
+    func refreshSessions() {
+        sessions = store.list().sorted { $0.startedAt > $1.startedAt }
+    }
+
+    func session(id: String?) -> MeetingSession? {
+        guard let id else { return nil }
+        return sessions.first(where: { $0.id == id })
+    }
+
+    func canProcess(_ session: MeetingSession) -> Bool {
+        stages[session.id] == nil && session.status != .recording
+    }
+
+    /// Options for a processing run: the owner's name as label, and the voice print matcher when
+    /// a print exists (otherwise every microphone word is the owner's).
+    private func processingOptions() -> ProcessingOptions {
+        ProcessingOptions(
+            labels: SpeakerLabels(owner: ownerName.trimmingCharacters(in: .whitespaces).isEmpty ? "Yo" : ownerName),
+            ownerVoice: voicePrint.map { OwnerVoiceMatcher(print: $0) }
+        )
+    }
+
+    /// Processes (or re-processes) a session. Only derived files are rewritten by the core.
+    func process(_ session: MeetingSession) {
+        guard canProcess(session) else { return }
+        let id = session.id
+        stages[id] = .loading
+        processingErrors[id] = nil
+        let options = processingOptions()
+        let processor = processor
+        Task {
+            do {
+                _ = try await processor.process(session, options: options) { stage in
+                    Task { @MainActor [weak self] in
+                        if self?.stages[id] != nil { self?.stages[id] = stage }
+                    }
+                }
+            } catch {
+                processingErrors[id] = error.localizedDescription
+            }
+            stages[id] = nil
+            refreshSessions()
+            contentRevision += 1
+        }
+    }
+
+    func saveTitle(_ title: String, for session: MeetingSession) {
+        guard var current = self.session(id: session.id) else { return }
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != current.title else { return }
+        current.title = trimmed
+        persist(current)
+    }
+
+    /// Renames a speaker label ("Persona 1" -> "Santi") and rewrites transcript.md with the new names.
+    /// An empty name restores the original label.
+    func renameSpeaker(_ label: String, to name: String, in session: MeetingSession) {
+        guard var current = self.session(id: session.id) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == label {
+            current.speakerNames[label] = nil
+        } else {
+            current.speakerNames[label] = trimmed
+        }
+        persist(current)
+        if let transcript = store.transcript(for: current) {
+            let markdown = MarkdownExporter.transcriptMarkdown(transcript, session: current)
+            let url = store.folder(for: current).appendingPathComponent(SessionFiles.transcriptMarkdown)
+            do { try markdown.write(to: url, atomically: true, encoding: .utf8) }
+            catch { errorMessage = trf("Could not rewrite transcript.md: %@", error.localizedDescription) }
+        }
+        contentRevision += 1
+    }
+
+    private func persist(_ session: MeetingSession) {
+        do {
+            try store.save(session)
+            refreshSessions()
+        } catch {
+            errorMessage = trf("Could not save the session: %@", error.localizedDescription)
+        }
+    }
+
+    // MARK: Minutes
+
+    var claudeCLI: URL? { ClaudeCLIMinutesGenerator.locateCLI() }
+
+    /// Writes minutes.md for a session. Only called after the owner confirmed: it sends the
+    /// transcript to Anthropic through the local claude CLI.
+    func generateMinutes(for session: MeetingSession) {
+        guard let cli = claudeCLI, !generatingMinutes.contains(session.id),
+              let transcript = store.transcript(for: session) else { return }
+        generatingMinutes.insert(session.id)
+        let generator = ClaudeCLIMinutesGenerator(cliURL: cli)
+        let url = store.folder(for: session).appendingPathComponent(SessionFiles.minutes)
+        Task {
+            do {
+                let text = try await generator.minutes(for: transcript, session: session)
+                try text.write(to: url, atomically: true, encoding: .utf8)
+            } catch {
+                errorMessage = trf("Could not generate the minutes: %@", error.localizedDescription)
+            }
+            generatingMinutes.remove(session.id)
+            contentRevision += 1
+        }
+    }
+
+    func reveal(_ session: MeetingSession) {
+        NSWorkspace.shared.activateFileViewerSelecting([store.folder(for: session)])
+    }
+
+    func openTranscriptFile(_ session: MeetingSession) {
+        let url = store.folder(for: session).appendingPathComponent(SessionFiles.transcriptMarkdown)
+        if FileManager.default.fileExists(atPath: url.path) { NSWorkspace.shared.open(url) }
+    }
+
+    func transcriptFileExists(_ session: MeetingSession) -> Bool {
+        FileManager.default.fileExists(atPath: store.folder(for: session).appendingPathComponent(SessionFiles.transcriptMarkdown).path)
+    }
+
+    // MARK: Voice print
+
+    private var isFailedVoicePrint: Bool {
+        if case .failed = voicePrintTask { return true }
+        return false
+    }
+
+    /// Records about 20 s from the selected microphone only, into a scratch store under the
+    /// caches folder (never the meetings store), enrolls and saves the print, then removes the scratch.
+    func recordVoicePrint() {
+        guard !isRecording, !isStopping, voicePrintTask == .idle || isFailedVoicePrint else { return }
+        refreshDevices()
+        let scratchRoot = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("MeetingNotes/VoicePrint-\(UUID().uuidString)", isDirectory: true)
+        let scratchStore = SessionStore(root: scratchRoot)
+        let scratchRecorder = MeetingRecorder(store: scratchStore)
+        let micID = effectiveMicID
+        voicePrintTask = .recording
+        voicePrintRemaining = Self.voicePrintSeconds
+        voicePrintJob = Task {
+            do {
+                _ = try scratchRecorder.start(title: "voice print",
+                                              options: RecordingOptions(micDeviceID: micID, captureSystemAudio: false),
+                                              onEvent: { _ in })
+                for remaining in stride(from: Self.voicePrintSeconds, through: 1, by: -1) {
+                    voicePrintRemaining = remaining
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                }
+                let recorded = try await scratchRecorder.stop()
+                voicePrintTask = .enrolling
+                let audio = scratchStore.folder(for: recorded).appendingPathComponent(SessionFiles.mic)
+                let print = try await VoicePrintEnroller().enroll(audioURL: audio)
+                try voicePrintStore.save(print)
+                voicePrint = print
+                voicePrintTask = .idle
+            } catch is CancellationError {
+                if scratchRecorder.isRecording { _ = try? await scratchRecorder.stop() }
+                voicePrintTask = .idle
+            } catch {
+                if scratchRecorder.isRecording { _ = try? await scratchRecorder.stop() }
+                voicePrintTask = .failed(trf("The voice print could not be created: %@", error.localizedDescription))
+            }
+            // Only the scratch folder this method created is removed.
+            try? FileManager.default.removeItem(at: scratchRoot)
+        }
+    }
+
+    func cancelVoicePrint() {
+        voicePrintJob?.cancel()
+    }
+
+    /// Removes only the voice print file. Meetings are untouched.
+    func removeVoicePrint() {
+        do {
+            try voicePrintStore.clear()
+            voicePrint = nil
+        } catch {
+            errorMessage = trf("Could not remove the voice print: %@", error.localizedDescription)
+        }
+    }
+}
