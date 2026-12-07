@@ -1,0 +1,34 @@
+Meeting Notes
+Copyright 2026 Paul Osinga
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party software and models
+-------------------------------
+
+This repository does not include any model weights. The app downloads them on
+first use into ~/Library/Application Support/FluidAudio/Models. They keep their
+own licenses:
+
+- FluidAudio (Swift package dependency), Fluid Inference.
+  Apache License 2.0. https://github.com/FluidInference/FluidAudio
+
+- Nemotron 3.5 ASR Streaming Multilingual 0.6b, NVIDIA; Core ML conversion by
+  Fluid Inference (FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML).
+  OpenMDW License 1.1. https://openmdw.ai/license/1-1/
+
+- Parakeet TDT 0.6b v3, NVIDIA; Core ML conversion by Fluid Inference
+  (FluidInference/parakeet-tdt-0.6b-v3-coreml).
+  Creative Commons Attribution 4.0. https://creativecommons.org/licenses/by/4.0/
+
+- Speaker diarization: pyannote speaker-diarization-community-1 (pyannote),
+  WeSpeaker embeddings, PLDA parameters by BUT Speech@FIT; modified Core ML
+  conversions by Fluid Inference (FluidInference/speaker-diarization-coreml).
+  Creative Commons Attribution 4.0 for the listed artifacts; see that
+  repository's NOTICE.md.
+
+- LocalVQE echo removal (LocalAI-io/LocalVQE); Core ML conversion by Fluid
+  Inference (FluidInference/localvqe-coreml). Apache License 2.0.
+
+Minutes and the decisions map are written by the locally installed Claude Code
+command line tool (Anthropic) only when the user confirms; it is not bundled.

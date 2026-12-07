@@ -56,3 +56,10 @@ Every command accepts `--store <dir>` to use another session folder, which is ha
 ## Privacy
 
 Recording, echo removal, transcription and speaker identification all run locally; no audio leaves the Mac. The only thing that can leave is the transcript text, and only when you press "Generate minutes" and confirm: it is sent to Anthropic through the local `claude` command. Nothing is sent automatically. The speech models are downloaded once on first processing.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). The speech models are not part of this repository: the
+app downloads them on first use, and each keeps its own license (Nemotron: OpenMDW 1.1, Parakeet v3
+and the diarization models: CC-BY 4.0, LocalVQE and FluidAudio: Apache 2.0). See [NOTICE](NOTICE)
+for the attributions.
