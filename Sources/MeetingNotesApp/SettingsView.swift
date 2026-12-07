@@ -39,6 +39,7 @@ struct SettingsView: View {
                 Label(tr("Language"), systemImage: "globe")
             }
             appearance
+            TranscriptionModelsSection()
             Section {
                 TextField(tr("Your name in transcripts"), text: $model.ownerName)
                 Text(verbatim: tr("Used as the label for your voice. Changing it affects meetings processed from now on."))

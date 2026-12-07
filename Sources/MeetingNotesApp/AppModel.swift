@@ -344,7 +344,7 @@ final class AppModel: ObservableObject {
                     }
                 }
             } catch {
-                processingErrors[id] = error.localizedDescription
+                processingErrors[id] = Self.processingMessage(error)
             }
             stages[id] = nil
             refreshSessions()
@@ -500,6 +500,17 @@ final class AppModel: ObservableObject {
             voicePrint = nil
         } catch {
             errorMessage = trf("Could not remove the voice print: %@", error.localizedDescription)
+        }
+    }
+}
+
+extension AppModel {
+    /// The processing error the owner reads: a missing or busy model points to Settings.
+    static func processingMessage(_ error: Error) -> String {
+        switch error as? MeetingNotesError {
+        case .noModelDownloaded?: return tr("No transcription model is downloaded. Download one in Settings > Transcription model.")
+        case .modelInUse?: return tr("The transcription model is busy. Try again when the current processing finishes.")
+        default: return error.localizedDescription
         }
     }
 }

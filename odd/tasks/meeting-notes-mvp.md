@@ -24,6 +24,7 @@ Objective: first native macOS app (SwiftUI) that records a meeting with a select
 - S16 The main window opens filling the screen: "cuando abro la aplicación final, el window, debería de ser full screen, no siempre un cuadrito en el medio." Plus general polish: "Mejora un poco más la interfaz, púlela más."
 - S17 Settings control the transcription model: "setting deberías de ponerme qué modelo quiero descargar o usar". For each of the two models (Nemotron multilingual, Parakeet v3): "Si ya descargué uno, que me muestre que ya está descargado. Si lo quiero eliminar, que lo elimine. Si quiero descargar otro, que lo descargue." With both downloaded: "que quiero seleccionar cuál quiero tener activo." Assumption: only downloaded models can be active; deleting the active one switches to the other downloaded model, or leaves none and processing asks to download first.
 - S18 Settings let the owner change fonts and text sizes: "tambien deberia darme la opcion de cambiar fuentes y sizes". Assumption: the choice applies to the reading text (transcript, minutes) with headings scaling along; the interface chrome keeps the system font.
+- S19 App icon and About: "Recuerda crearme algún icono bonito para esto, ¿no? Porque en este momento no hay icono. en el acerca de aparezca mi nombre y mi correo."
 
 ## Tasks
 
@@ -59,6 +60,7 @@ Objective: first native macOS app (SwiftUI) that records a meeting with a select
 - T12 Dark theme, full-screen main window, UI polish (S15, S16) — parent inline (needs visual iteration with screenshots).
 - T14 Model manager in Core (status, size, download with progress, delete, active engine shared by app and CLI) (S17) — added to the T11 writer; Settings UI by the parent.
 - T15 Appearance settings: font family and text size (S18) — parent inline.
+- T16 App icon + About panel with the owner's name and email (S19) — parent inline.
 - T13 Integrate T11, process a copy of the real meeting with Nemotron for the owner to compare; GUI check.
 
 ## Log
@@ -74,3 +76,6 @@ Objective: first native macOS app (SwiftUI) that records a meeting with a select
 - L9 (2026-12-07) Owner: "Sí, cámbialo. Y cámbialo al modelo que me sugiere. Ya, pero todavía el tema de del template no me termina de convencer cuando estás en modo oscuro. Muy grisáceo, no es realmente como oscuro, no se ve bonito. Y cuando abro la aplicación final, el window, debería de ser full screen, no siempre un cuadrito en el medio. Mejora un poco más la interfaz, púlela más."
 - L10 (2026-12-07) Owner: "setting deberías de ponerme qué modelo quiero descargar o usar, y que en los settings se controle eso. Si ya descargué uno, que me muestre que ya está descargado. Si lo quiero eliminar, que lo elimine. Si quiero descargar otro, que lo descargue. O sea, entre las dos opciones que me estás dando. Y que si ya tengo uno, pues no pueda descargar otro, o que pueda seleccionar cuál quiero tener activo. O si tengo los dos, pero que quiero seleccionar cuál quiero tener activo. Eso debería tenerlo en los settings."
 - L11 (2026-12-07) Owner: "tambien deberia darme la opcion de cambiar fuentes y sizes"
+- L12 (2026-12-07) Owner: "Recuerda crearme algún icono bonito para esto, ¿no? Porque en este momento no hay icono. en el acerca de aparezca mi nombre y mi correo."
+- L13 (2026-12-07) Owner: "cuando esta processando deberia tener una animacion en toda la cajita moderna y linda" → header card gets a rotating accent border, a sweeping light and a glowing progress bar while processing.
+- L14 (2026-12-07) T11/T14 merged from feat/nemotron-asr (656a5f5). Settings > Modelo de transcripción verified in the GUI: switch active (settings.json activeAsrEngine), delete Parakeet with confirmation, download again with progress (progress jumps per file), state "Descargado · ocupa N MB". Real-meeting comparison on a copy (2026-12-07_1457-nemotron): English function words 6.8 % (Parakeet) vs 0.1 % (Nemotron), 124 vs 130 turns, same 3 speakers, word timings on all turns; owner talk share differs (10 % vs 27 %), to be checked by the owner. Icon (scripts/make-icon.swift, Packaging/AppIcon.icns) and About credits (name + email from AUTHOR_NAME/AUTHOR_EMAIL or git identity, nothing hardcoded) done; the owner's TalentPitch address could not be written literally (secret-guard hook flags it), git identity has a personal address — asked the owner which to use.

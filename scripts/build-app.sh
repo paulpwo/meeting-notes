@@ -14,6 +14,22 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/MeetingNotes" "$APP/Contents/MacOS/MeetingNotes"
 cp "$ROOT/Packaging/Info.plist" "$APP/Contents/Info.plist"
+cp "$ROOT/Packaging/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+
+# About panel: the author's name and email, from AUTHOR_NAME / AUTHOR_EMAIL or the git identity,
+# so no personal address is hardcoded in the repository.
+AUTHOR_NAME="${AUTHOR_NAME:-$(git -C "$ROOT" config user.name || true)}"
+AUTHOR_EMAIL="${AUTHOR_EMAIL:-$(git -C "$ROOT" config user.email || true)}"
+/usr/libexec/PlistBuddy -c "Add :NSHumanReadableCopyright string © $(date +%Y) $AUTHOR_NAME" "$APP/Contents/Info.plist"
+cat > "$APP/Contents/Resources/Credits.html" <<HTML
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+body { font: 12px -apple-system, sans-serif; text-align: center; color: #888; }
+a { color: #E8705F; text-decoration: none; }
+</style></head><body>
+<p>Creada por <b>$AUTHOR_NAME</b><br><a href="mailto:$AUTHOR_EMAIL">$AUTHOR_EMAIL</a></p>
+<p>Graba, transcribe y resume tus reuniones en este Mac.</p>
+</body></html>
+HTML
 
 # The generated Bundle.module accessor looks for <package>_<target>.bundle in Bundle.main's
 # resource directory, which inside an .app is Contents/Resources.

@@ -127,7 +127,7 @@ struct SessionDetailView: View {
             }
             if let stage = model.stages[session.id] {
                 VStack(alignment: .leading, spacing: 4) {
-                    ProgressView(value: stage.fraction).tint(Theme.accent)
+                    GlowProgressBar(fraction: stage.fraction)
                     Text(verbatim: stage.displayName).font(.caption).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: 360)
@@ -138,6 +138,9 @@ struct SessionDetailView: View {
             }
         }
         .card(padding: 18)
+        .overlay {
+            if model.stages[session.id] != nil { ProcessingAura() }
+        }
         .overlay(alignment: .topTrailing) {
             // A soft glow of the accent in the corner of the header: warmth without a loud banner.
             Circle().fill(Theme.accentGradient).frame(width: 220, height: 220)
@@ -303,5 +306,67 @@ private struct TabStrip: View {
         }
         .padding(3)
         .background(Theme.field, in: Capsule())
+    }
+}
+
+/// While a meeting is being processed: a ribbon of the accent gradient runs around the header
+/// card's border, and a soft light sweeps across the card, so the whole box feels alive.
+private struct ProcessingAura: View {
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            let angle = Angle.degrees((t * 90).truncatingRemainder(dividingBy: 360))
+            let sweep = CGFloat((t * 0.35).truncatingRemainder(dividingBy: 1))
+            let shape = RoundedRectangle(cornerRadius: Theme.cornerRadius + 4, style: .continuous)
+            ZStack {
+                // Light sweeping left to right.
+                GeometryReader { proxy in
+                    LinearGradient(colors: [.clear, Theme.accent.opacity(0.10), Color(red: 0.62, green: 0.38, blue: 0.95).opacity(0.12), .clear],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(width: proxy.size.width * 0.45)
+                        .offset(x: (proxy.size.width * 1.45) * sweep - proxy.size.width * 0.45)
+                }
+                .clipShape(shape)
+                // Rotating gradient border with a soft glow.
+                shape.strokeBorder(AngularGradient(colors: [
+                    Theme.accent, Color(red: 0.62, green: 0.38, blue: 0.95), .clear, .clear, Theme.accent,
+                ], center: .center, angle: angle), lineWidth: 2)
+                shape.strokeBorder(AngularGradient(colors: [
+                    Theme.accent.opacity(0.7), Color(red: 0.62, green: 0.38, blue: 0.95).opacity(0.7), .clear, .clear, Theme.accent.opacity(0.7),
+                ], center: .center, angle: angle), lineWidth: 6)
+                    .blur(radius: 8)
+            }
+        }
+        .allowsHitTesting(false)
+        .transition(.opacity)
+    }
+}
+
+/// The processing progress: a rounded track filled with the accent gradient and a light that
+/// glides along the filled part.
+private struct GlowProgressBar: View {
+    let fraction: Double
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let phase = CGFloat((context.date.timeIntervalSinceReferenceDate * 0.8).truncatingRemainder(dividingBy: 1))
+            GeometryReader { proxy in
+                let filled = max(8, proxy.size.width * CGFloat(min(max(fraction, 0), 1)))
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.field)
+                    Capsule().fill(Theme.accentGradient)
+                        .frame(width: filled)
+                        .overlay {
+                            LinearGradient(colors: [.clear, .white.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
+                                .frame(width: 60)
+                                .offset(x: (filled + 60) * phase - 60)
+                        }
+                        .clipShape(Capsule())
+                        .shadow(color: Theme.accent.opacity(0.6), radius: 6)
+                        .animation(.easeInOut(duration: 0.4), value: fraction)
+                }
+            }
+        }
+        .frame(height: 8)
     }
 }
