@@ -62,7 +62,7 @@ Objective: first native macOS app (SwiftUI) that records a meeting with a select
 - T14 Model manager in Core (status, size, download with progress, delete, active engine shared by app and CLI) (S17) — added to the T11 writer; Settings UI by the parent.
 - T15 Appearance settings: font family and text size (S18) — parent inline.
 - T16 App icon + About panel with the owner's name and email (S19) — parent inline.
-- T17 Sparkle updater + signed appcast in the release pipeline (S20) — parent inline.
+- T17 Sparkle updater + signed appcast in the release pipeline (S20) — parent inline. DONE in 641b78a, released as v0.2.0 (appcast.xml asset, EdDSA verified, a 0.1.1 build finds 0.2.0). Prompt screenshot pending: screen was locked.
 - T13 Integrate T11, process a copy of the real meeting with Nemotron for the owner to compare; GUI check.
 
 ## Log
@@ -84,3 +84,4 @@ Objective: first native macOS app (SwiftUI) that records a meeting with a select
 - L15 (2026-12-07) Owner: "déjalo con el gmail" → About keeps the git identity email (personal Gmail); no change needed.
 - L16 (2026-12-07) Public repo paulpwo/meeting-notes (Apache 2.0, NOTICE). README with screenshots from a demo-only store (MEETING_NOTES_SESSIONS_DIR). Release pipeline: first v0.1.0 crashed on other Macs (Bundle.module fell back to the build folder) — fixed with AppResources + a smoke check that fails the release. Owner: "el tag se autorota no?" / "se debe subir sola la release con su tag" → every push to main computes the next semver from Conventional Commits, tags and publishes (v0.1.1 verified: downloaded zip launches, version 0.1.1).
 - L17 (2026-12-07) Owner: "agrega un actualizador que detecte nueves releases e invite a isntalarlas como se hizo con natiDB"
+- L18 (2026-12-07) Owner: "y corriges lo roto del readme cuendo mandes el cambio". The release badge and the macOS badge became static shields. CI run 47944327377 green; v0.2.0 published with the appcast. sign_update --verify passes on the published zip and fails on a tampered signature. A Sparkle probe from a 0.1.1/build 1 copy reports FOUND 0.2.0 (build 4). The visual prompt and the install-and-relaunch step are still unchecked because the screen was locked.
