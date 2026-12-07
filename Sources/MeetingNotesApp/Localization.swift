@@ -126,7 +126,10 @@ extension ProcessingStage {
 
 /// "mm:ss" or "h:mm:ss".
 func clockString(_ seconds: TimeInterval) -> String {
-    let total = max(0, Int(seconds.rounded()))
+    // Never trap: a non-finite or absurd time (from a damaged file or model output) shows as 00:00
+    // or is capped at 24 h before the integer conversion.
+    guard seconds.isFinite else { return "00:00" }
+    let total = Int(min(max(0, seconds), 86_400).rounded())
     let h = total / 3600, m = (total % 3600) / 60, s = total % 60
     return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
 }

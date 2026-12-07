@@ -59,6 +59,13 @@ struct MinutesView: View {
                 Text(inline(text)).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.leading, 4)
+        case .code(let text):
+            Text(verbatim: text)
+                .font(.system(.callout, design: .monospaced))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
         case .table(let rows):
             Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 6) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, cells in
@@ -91,6 +98,8 @@ enum MarkdownBlock {
     case paragraph(String)
     case listItem(marker: String, text: String)
     case table([[String]])
+    /// A fenced code block, shown as monospaced text.
+    case code(String)
 
     static func parse(_ markdown: String) -> [MarkdownBlock] {
         var blocks: [MarkdownBlock] = []
@@ -98,8 +107,33 @@ enum MarkdownBlock {
         func flushTable() {
             if !tableRows.isEmpty { blocks.append(.table(tableRows)); tableRows = [] }
         }
-        for raw in markdown.components(separatedBy: .newlines) {
+        let lines = markdown.components(separatedBy: .newlines)
+        var index = 0
+        while index < lines.count {
+            let raw = lines[index]
+            index += 1
             let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("```") {
+                flushTable()
+                let info = line.dropFirst(3).trimmingCharacters(in: .whitespaces).lowercased()
+                var body: [String] = []
+                while index < lines.count, lines[index].trimmingCharacters(in: .whitespaces) != "```" {
+                    body.append(lines[index])
+                    index += 1
+                }
+                index += 1   // the closing fence (or the end of an unclosed block)
+                if info == "mermaid" {
+                    // The map is drawn by the Decisions map tab. Its heading goes too when the
+                    // mermaid block is all that heading's section holds.
+                    let next = lines[min(index, lines.count)...].first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                    if case .heading? = blocks.last, next == nil || next!.trimmingCharacters(in: .whitespaces).hasPrefix("#") {
+                        blocks.removeLast()
+                    }
+                } else {
+                    blocks.append(.code(body.joined(separator: "\n")))
+                }
+                continue
+            }
             if line.hasPrefix("|") {
                 let cells = line.trimmingCharacters(in: CharacterSet(charactersIn: "|"))
                     .components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }

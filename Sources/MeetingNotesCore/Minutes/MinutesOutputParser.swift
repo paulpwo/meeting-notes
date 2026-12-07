@@ -72,11 +72,17 @@ public enum MinutesOutputParser {
             return (trimmed?.isEmpty ?? true) ? nil : trimmed
         }
         func seconds(_ item: [String: Any], _ key: String) -> Double? {
-            if let n = item[key] as? NSNumber, !(item[key] is Bool) { return n.doubleValue }
+            // A time must be finite, not negative and at most 24 h; anything else is dropped, never trusted.
+            func valid(_ value: Double) -> Double? { value.isFinite && value >= 0 && value <= 86_400 ? value : nil }
+            // `as? NSNumber` also matches JSON booleans, and `is Bool` also matches the numbers 0 and 1 on
+            // Darwin, so a real boolean is told apart by its CoreFoundation type.
+            if let n = item[key] as? NSNumber {
+                return CFGetTypeID(n) == CFBooleanGetTypeID() ? nil : valid(n.doubleValue)
+            }
             guard let s = item[key] as? String else { return nil }
             let parts = s.split(separator: ":").map { Double($0.trimmingCharacters(in: .whitespaces)) }
             guard !parts.isEmpty, !parts.contains(where: { $0 == nil }), parts.count <= 3 else { return nil }
-            return parts.reduce(0) { $0 * 60 + ($1 ?? 0) }
+            return valid(parts.reduce(0) { $0 * 60 + ($1 ?? 0) })
         }
         func uniqueID(_ wanted: String?, prefix: String, position: Int, taken: inout Set<String>) -> String {
             var id = wanted ?? "\(prefix)\(position + 1)"

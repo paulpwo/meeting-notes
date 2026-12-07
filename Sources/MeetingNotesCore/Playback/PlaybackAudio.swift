@@ -18,6 +18,13 @@ public enum PlaybackAudio {
     public static let sampleRate = 16_000
     /// Target peak of the mix, in dBFS.
     public static let targetPeakDBFS: Float = -1
+    /// Largest boost normalisation may apply, in dB. A near-silent microphone would otherwise be
+    /// lifted by 100 dB or more: the owner's ears must never be blasted by amplified noise.
+    public static let maxGainDB: Float = 24
+    /// Playback files built before this instant came from a reader that lost about 0.7 s of audio per
+    /// 30 s chunk (the playback drifted ahead of the transcript), so they are rebuilt. playback.m4a is
+    /// a derived file: rebuilding it never touches the recordings (S6).
+    static let formatEpoch = Date(timeIntervalSince1970: 1_796_679_000) // 2026-12-07T21:30:00Z
     /// AAC bit rate in bits per second.
     public static let bitRate = 48_000
 
@@ -33,7 +40,7 @@ public enum PlaybackAudio {
     public static func isUpToDate(in folder: URL) -> Bool {
         let fm = FileManager.default
         let playback = folder.appendingPathComponent(SessionFiles.playback)
-        guard let built = modificationDate(playback) else { return false }
+        guard let built = modificationDate(playback), built >= formatEpoch else { return false }
         for name in [SessionFiles.mic, SessionFiles.system] {
             if let source = modificationDate(folder.appendingPathComponent(name)), source > built { return false }
         }
@@ -91,7 +98,8 @@ public enum PlaybackAudio {
             for s in chunk { peak = max(peak, abs(s)) }
         }
         let target = Float(pow(10, Double(targetPeakDBFS) / 20))
-        let gain: Float = peak > 1e-6 ? target / peak : 1
+        let maxGain = Float(pow(10, Double(maxGainDB) / 20))
+        let gain: Float = peak > 1e-6 ? min(target / peak, maxGain) : 1
 
         // Pass 2: normalise and encode into a partial file, then move it into place.
         let partial = folder.appendingPathComponent(".playback.partial.m4a")
@@ -200,6 +208,8 @@ private final class StreamingReader {
     private let outFormat: AVAudioFormat
     private let converter: AVAudioConverter?
     private var finished = false
+    /// Samples already converted but not yet handed out, so read(count) never returns more than asked.
+    private var carry: [Float] = []
     private let readFrames: AVAudioFrameCount = 32_768
 
     init(url: URL) throws {
@@ -237,16 +247,23 @@ private final class StreamingReader {
         return mono
     }
 
-    /// Up to `count` samples; fewer only when the file ends.
+    /// Up to `count` samples, never more; fewer only when the file ends. Surplus decoded audio is
+    /// kept for the next call, so no sample is lost between chunks.
     func read(_ count: Int) throws -> [Float] {
-        var result: [Float] = []
-        result.reserveCapacity(count)
-        while result.count < count, !finished {
-            let want = count - result.count
+        try fill(count)
+        let taken = Array(carry.prefix(count))
+        carry.removeFirst(taken.count)
+        return taken
+    }
+
+    /// Decodes until `carry` holds at least `count` samples or the file ends.
+    private func fill(_ count: Int) throws {
+        while carry.count < count, !finished {
+            let want = count - carry.count
             guard let converter else {
                 guard let mono = try nextMono() else { finished = true; break }
                 let p = mono.floatChannelData![0]
-                result.append(contentsOf: UnsafeBufferPointer(start: p, count: Int(mono.frameLength)))
+                carry.append(contentsOf: UnsafeBufferPointer(start: p, count: Int(mono.frameLength)))
                 continue
             }
             guard let out = AVAudioPCMBuffer(pcmFormat: outFormat, frameCapacity: AVAudioFrameCount(want)) else {
@@ -268,11 +285,10 @@ private final class StreamingReader {
             }
             if let failure { throw failure }
             if out.frameLength > 0 {
-                result.append(contentsOf: UnsafeBufferPointer(start: out.floatChannelData![0], count: Int(out.frameLength)))
+                carry.append(contentsOf: UnsafeBufferPointer(start: out.floatChannelData![0], count: Int(out.frameLength)))
             }
             if status == .endOfStream || inputDone { finished = true }
             else if status == .error { throw MeetingNotesError.audioFailed("resampling failed") }
         }
-        return result
     }
 }

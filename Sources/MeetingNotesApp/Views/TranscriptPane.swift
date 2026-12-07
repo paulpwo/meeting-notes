@@ -164,6 +164,10 @@ private struct TurnCard: View {
         .contentShape(Rectangle())
         .onTapGesture { onSeek(turn.start) }
         .animation(.easeOut(duration: 0.2), value: isActive)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("\(displayName), \(clockString(turn.start)), \(turn.text)")
+        .accessibilityAction { onSeek(turn.start) }
     }
 
     @ViewBuilder private var content: some View {

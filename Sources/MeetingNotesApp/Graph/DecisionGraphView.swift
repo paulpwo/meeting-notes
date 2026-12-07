@@ -109,6 +109,10 @@ struct DecisionGraphView: View {
                         }
                         .onTapGesture { if let time = node.time { onSeek(time) } }
                         .help(node.time.map { trf("Go to %@ in the recording", GraphLayout.stamp($0)) } ?? "")
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityLabel(node.time.map { "\(node.title), \(GraphLayout.stamp($0))" } ?? node.title)
+                        .accessibilityAction { if let time = node.time { onSeek(time) } }
                         .animation(.easeOut(duration: 0.12), value: hovered)
                 }
             }
@@ -333,7 +337,8 @@ struct GraphLayout {
     }
 
     static func stamp(_ seconds: Double) -> String {
-        let total = max(Int(seconds), 0)
+        // Non-finite or absurd input must not trap Int(): clamp to 0...24 h.
+        let total = seconds.isFinite ? Int(min(max(seconds, 0), 86_400)) : 0
         return total >= 3600 ? String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
                              : String(format: "%02d:%02d", total / 60, total % 60)
     }

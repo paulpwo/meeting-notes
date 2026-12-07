@@ -110,16 +110,19 @@ final class PlaybackAudioTests: XCTestCase {
     func testSecondCallDoesNotRewriteButNewerRecordingsDo() async throws {
         let (session, folder) = try makeSession(offset: 0, mic: (0.5, 1, 2, 0), system: (0.5, 1, 2, 0))
         let url = try await PlaybackAudio.ensure(for: session, store: store)
+        // Pin the build time after the format epoch so the test does not depend on the wall clock.
+        let pinned = max(Date(), PlaybackAudio.formatEpoch).addingTimeInterval(3600)
+        try FileManager.default.setAttributes([.modificationDate: pinned], ofItemAtPath: url.path)
         let first = try FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as! Date
         _ = try await PlaybackAudio.ensure(for: session, store: store)
         let second = try FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as! Date
         XCTAssertEqual(first, second, "an up-to-date file is left alone")
 
-        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)],
+        try FileManager.default.setAttributes([.modificationDate: pinned.addingTimeInterval(60)],
                                               ofItemAtPath: folder.appendingPathComponent(SessionFiles.mic).path)
         _ = try await PlaybackAudio.ensure(for: session, store: store)
         let third = try FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as! Date
-        XCTAssertGreaterThan(third, first, "a recording newer than playback.m4a rebuilds it")
+        XCTAssertNotEqual(third, first, "a recording newer than playback.m4a rebuilds it")
     }
 
     func testConcurrentCallsShareOneCreation() async throws {
@@ -134,6 +137,57 @@ final class PlaybackAudioTests: XCTestCase {
         XCTAssertEqual(Set(urls).count, 1)
         let (samples, rate) = try decode(urls[0])
         XCTAssertEqual(Double(samples.count) / rate, 3.5, accuracy: 0.05)
+    }
+
+    /// Writes a 16 kHz mono WAV of `totalSeconds` with a 5 ms burst at each click time.
+    private func writeClicks(_ name: String, in folder: URL, at times: [Double], totalSeconds: Double) throws {
+        let rate = 16_000.0
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
+                                       AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
+        let file = try AVAudioFile(forWriting: folder.appendingPathComponent(name), settings: settings,
+                                   commonFormat: .pcmFormatFloat32, interleaved: false)
+        let frames = Int(totalSeconds * rate)
+        let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(frames))!
+        buffer.frameLength = AVAudioFrameCount(frames)
+        let p = buffer.floatChannelData![0]
+        for i in 0..<frames { p[i] = 0 }
+        for t in times { for i in 0..<80 { p[Int(t * rate) + i] = i % 2 == 0 ? 0.8 : -0.8 } }
+        try file.write(from: buffer)
+    }
+
+    /// A 16 kHz file (every real recording) must keep its timing across 30 s chunk borders.
+    func testClicksStayOnTheTimelineAcrossChunks() async throws {
+        let clicks = [5.0, 35.0, 65.0]
+        let (session, folder) = try makeSession(offset: 0, mic: (0, 0, 1, 0), system: nil, micRate: 16_000)
+        try writeClicks(SessionFiles.system, in: folder, at: clicks, totalSeconds: 70)
+        let url = try await PlaybackAudio.ensure(for: session, store: store)
+        let (samples, rate) = try decode(url)
+        XCTAssertEqual(Double(samples.count) / rate, 70, accuracy: 0.1)
+        for click in clicks {
+            let lo = Int((click - 1) * rate), hi = min(samples.count, Int((click + 1) * rate))
+            let loudest = (lo..<hi).max { abs(samples[$0]) < abs(samples[$1]) }!
+            let peak = abs(samples[loudest])
+            XCTAssertGreaterThan(peak, 0.2, "a click is audible near \(click) s")
+            let first = try XCTUnwrap((lo..<hi).first { abs(samples[$0]) > peak * 0.5 }, "click at \(click) s")
+            XCTAssertEqual(Double(first) / rate, click, accuracy: 0.02, "click at \(click) s")
+        }
+    }
+
+    /// A very quiet input must not be amplified into the owner's ears.
+    func testVeryQuietInputStaysQuiet() async throws {
+        let (session, _) = try makeSession(offset: 0, mic: (0.0005, 2, 2, 0), system: nil, micRate: 16_000)
+        let url = try await PlaybackAudio.ensure(for: session, store: store)
+        let (samples, _) = try decode(url)
+        XCTAssertLessThan(samples.map { abs($0) }.max() ?? 0, 0.1, "gain is capped, peak far below -1 dBFS")
+    }
+
+    /// A playback file built before the format epoch (the lossy reader) is rebuilt even when newer than the recordings.
+    func testPlaybackOlderThanTheFormatEpochIsRebuilt() async throws {
+        let (session, folder) = try makeSession(offset: 0, mic: (0.5, 1, 2, 0), system: nil, micRate: 16_000)
+        let url = try await PlaybackAudio.ensure(for: session, store: store)
+        let old = PlaybackAudio.formatEpoch.addingTimeInterval(-3600)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+        XCTAssertFalse(PlaybackAudio.isUpToDate(in: folder))
     }
 
     func testMissingMicrophoneFileThrows() async throws {

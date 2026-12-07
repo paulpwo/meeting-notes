@@ -59,6 +59,17 @@ enum SmokeTest {
         checks.append(("talk time shares add up to 1", abs(shares.map(\.share).reduce(0, +) - 1) < 0.0001 && shares.first?.speaker == "Yo"))
         checks.append(("search ignores case and accents", TranscriptTimeline.matchingTurns(in: turns, query: "ACCION") == [2]))
         checks.append(("empty search matches nothing", TranscriptTimeline.matchingTurns(in: turns, query: "  ").isEmpty))
+        let mermaidMinutes = "## Summary\n\nWe agreed.\n\n## Decisions map\n\n```mermaid\nflowchart LR\n  A --> B\n```"
+        let mermaidBlocks = MarkdownBlock.parse(mermaidMinutes)
+        let mermaidText: [String] = mermaidBlocks.map {
+            switch $0 {
+            case .heading(_, let t), .paragraph(let t), .code(let t): return t
+            case .listItem(_, let t): return t
+            case .table(let rows): return rows.flatMap { $0 }.joined(separator: " ")
+            }
+        }
+        checks.append(("a mermaid fence and its lone heading are not shown",
+                       mermaidBlocks.count == 2 && !mermaidText.contains { $0.contains("flowchart") || $0.contains("mermaid") || $0.contains("Decisions map") }))
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let now = Date(timeIntervalSince1970: 1_796_000_000)
@@ -68,6 +79,7 @@ enum SmokeTest {
         checks.append(("a generated title is shown in the app language",
                        AppLanguage.current != .es || generated.displayTitle.hasPrefix("Reunión del ")))
         checks.append(("a typed title is kept", typed.displayTitle == "Meeting with Ana"))
+        checks.append(("clock never traps on odd times", clockString(.nan) == "00:00" && clockString(.infinity) == "00:00" && clockString(1e30) == "24:00:00"))
         return checks.map { (name: $0.0, ok: $0.1) }
     }
 

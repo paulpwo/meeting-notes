@@ -73,6 +73,8 @@ final class PlayerModel: ObservableObject {
             state = .ready
         } catch {
             guard generation == loadGeneration else { return }
+            // A failed reload must not leave the previous player alive behind the error message.
+            stop()
             if let known = error as? MeetingNotesError, case .notImplemented = known {
                 state = .failed(tr("The listening audio is not available yet."))
             } else {
@@ -83,6 +85,7 @@ final class PlayerModel: ObservableObject {
 
     private func install(item: AVPlayerItem, url: URL, length: Double) {
         stop()
+        isScrubbing = false
         let newPlayer = AVPlayer(playerItem: item)
         newPlayer.defaultRate = Float(speed)
         player = newPlayer
@@ -98,8 +101,15 @@ final class PlayerModel: ObservableObject {
         }
     }
 
-    /// Pauses and releases the player (the meeting view went away).
+    /// Releases the observers when the model itself goes away, so nothing outlives it.
+    isolated deinit { stop() }
+
+    /// Pauses and releases the player (the meeting view went away). A load still in flight is
+    /// invalidated so it cannot install a player afterwards, and a drag that never ended is forgotten.
     func stop() {
+        loadGeneration += 1
+        isScrubbing = false
+        if state == .preparing || state == .ready { state = .idle }
         player?.pause()
         if let timeObserver, let player { player.removeTimeObserver(timeObserver) }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
@@ -130,6 +140,7 @@ final class PlayerModel: ObservableObject {
 
     func togglePlay() {
         guard let player, state == .ready else { return }
+        isScrubbing = false   // a drag whose end never arrived must not freeze the clock
         if isPlaying {
             player.pause()
             isPlaying = false

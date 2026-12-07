@@ -39,7 +39,7 @@ struct PlayerBar: View {
         .padding(.horizontal, 16).padding(.vertical, 8)
         .background(.regularMaterial)
         .overlay(alignment: .top) { Divider() }
-        .background(WindowEventMonitor.spaceBar { player.togglePlay() })
+        .background(WindowEventMonitor.spaceBar(isReady: { player.state == .ready }) { player.togglePlay() })
     }
 
     private var controls: some View {
@@ -49,6 +49,7 @@ struct PlayerBar: View {
                     Image(systemName: "gobackward.15").font(.title3)
                 }
                 .help(tr("Back 15 seconds"))
+                .accessibilityLabel(tr("Back 15 seconds"))
                 Button { player.togglePlay() } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 17, weight: .bold))
@@ -57,10 +58,12 @@ struct PlayerBar: View {
                         .background(Circle().fill(Theme.accentGradient))
                 }
                 .help(player.isPlaying ? tr("Pause (space bar)") : tr("Play (space bar)"))
+                .accessibilityLabel(player.isPlaying ? tr("Pause (space bar)") : tr("Play (space bar)"))
                 Button { player.skip(by: PlayerModel.skipSeconds) } label: {
                     Image(systemName: "goforward.15").font(.title3)
                 }
                 .help(tr("Forward 15 seconds"))
+                .accessibilityLabel(tr("Forward 15 seconds"))
             }
             .buttonStyle(.plain)
 
@@ -136,6 +139,13 @@ private struct Scrubber: View {
         .accessibilityElement()
         .accessibilityLabel(tr("Position in the meeting"))
         .accessibilityValue(clockString(player.currentTime))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: player.skip(by: PlayerModel.skipSeconds)
+            case .decrement: player.skip(by: -PlayerModel.skipSeconds)
+            @unknown default: break
+            }
+        }
     }
 
     private func time(at x: CGFloat, width: CGFloat, total: Double) -> Double {

@@ -194,16 +194,30 @@ struct WindowEventMonitor: NSViewRepresentable {
 }
 
 extension WindowEventMonitor {
-    /// Space bar toggles playback, except while the owner is typing in a text field or a sheet is open.
-    static func spaceBar(_ toggle: @escaping () -> Void) -> WindowEventMonitor {
+    /// Space bar toggles playback, but only while the player is ready and the key is not meant for
+    /// something else: a text field, a sheet, or a focused button, segmented control, list or table
+    /// (the first responder or one of its ancestors) that handles Space itself.
+    static func spaceBar(isReady: @escaping () -> Bool, _ toggle: @escaping () -> Void) -> WindowEventMonitor {
         WindowEventMonitor(mask: .keyDown) { event, view in
             guard event.keyCode == 49,
                   event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+                  isReady(),
                   let window = view.window, window.attachedSheet == nil,
-                  !(window.firstResponder is NSText) else { return event }
+                  !handlesSpaceItself(window.firstResponder) else { return event }
             toggle()
             return nil
         }
+    }
+
+    /// True when the responder, or a view above it, is a control or text/list view that uses Space.
+    private static func handlesSpaceItself(_ responder: NSResponder?) -> Bool {
+        if responder is NSText { return true }
+        var view = responder as? NSView
+        while let current = view {
+            if current is NSControl || current is NSText || current is NSTableView || current is NSOutlineView { return true }
+            view = current.superview
+        }
+        return false
     }
 
     /// Calls "onScroll" when the owner scrolls with the wheel or trackpad over this view's area.
