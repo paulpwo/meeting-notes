@@ -18,6 +18,7 @@ Commands:
   process <session-id>            Transcribe a recorded session (writes transcript.json and .md).
       --owner-name <name>         Label for the owner (default "Yo").
       --voiceprint                Use the enrolled voice print to tell the owner from room voices.
+      --voiceprint-file <path>    Read the voice print from here instead of the default location.
   process --folder <dir>          Process a spike-style folder (mic.wav, system.wav, events.jsonl).
   enroll <audio-file>             Create the owner's voice print from about 20 s of speech.
       --voiceprint-file <path>    Store the voice print here instead of the default location.
@@ -137,7 +138,8 @@ func runProcess(_ args: Arguments) async {
     if let name = args.values["--owner-name"] { labels.owner = name }
     var options = ProcessingOptions(labels: labels)
     if args.flags.contains("--voiceprint") {
-        guard let print = VoicePrintStore().load() else { fail("no voice print enrolled; run: meeting-notes-cli enroll <audio-file>") }
+        let voiceStore = args.values["--voiceprint-file"].map { VoicePrintStore(url: URL(fileURLWithPath: $0)) } ?? VoicePrintStore()
+        guard let print = voiceStore.load() else { fail("no voice print enrolled; run: meeting-notes-cli enroll <audio-file>") }
         options.ownerVoice = OwnerVoiceMatcher(print: print)
     }
     let store = storeFrom(args)
@@ -208,7 +210,7 @@ do {
     case "record":
         await runRecord(try Arguments(rest, valued: ["--store", "--title", "--mic", "--seconds"], flagNames: ["--no-system"]))
     case "process":
-        await runProcess(try Arguments(rest, valued: ["--store", "--owner-name", "--folder"], flagNames: ["--voiceprint"]))
+        await runProcess(try Arguments(rest, valued: ["--store", "--owner-name", "--folder", "--voiceprint-file"], flagNames: ["--voiceprint"]))
     case "enroll":
         await runEnroll(try Arguments(rest, valued: ["--store", "--voiceprint-file"], flagNames: []))
     case "minutes":

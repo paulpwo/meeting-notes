@@ -17,9 +17,9 @@ Objective: first native macOS app (SwiftUI) that records a meeting with a select
 
 - T0 scaffold: Package.swift, Contracts.swift, stubs (parent, inline) — commit pending.
 - T1 Core recording + pipeline + session store + markdown + CLI (S1 list/S2/S3/S6) — W1 delegated (Sonnet), parallelism reason.
-- T2 Voice print + minutes generator (S4/S5) — W2 delegated (Sonnet), parallelism reason.
-- T3 SwiftUI app + bundle script + localization (S1 UI/S7) — W3 delegated (Sonnet), parallelism reason.
-- T4 Integration build, CLI end-to-end on spike sessions, app bundle smoke test (parent).
+- T2 Voice print + minutes generator (S4/S5) — W2 delegated (Sonnet), parallelism reason. DONE 1345eae: 18/18 tests; threshold 0.60 (owner >= 0.85, others <= 0.35 on 2 real voices + TTS); limit: diarizer may merge two similar voices into one ID.
+- T3 SwiftUI app + bundle script + localization (S1 UI/S7) — W3 delegated (Sonnet), parallelism reason. DONE 3ba59e6: .app builds, codesign ok, --smoke-test en/es ok; GUI never launched; device observer hook pending.
+- T4 Integration build, CLI end-to-end on spike sessions, app bundle smoke test (parent). DONE: full build green; swift test 48 run, 1 skipped (calibration needs a dir), 0 failures; device observer wired into AppModel; CLI process gains --voiceprint-file. E2E voice print on eco-sintetico + 3 TV sentences (Eddy) in the mic: without print all 3 under "Yo", with print all 3 under "En la sala 1", 4 owner sentences stay "Yo", remote stays "Persona 1". Open: the first word of each TV sentence is lost (gate onset or ASR).
 - T5 Judgment day: jd-judge-a + jd-judge-b blind review, fixes for confirmed severe findings (S8).
 
 ## Log
@@ -27,3 +27,4 @@ Objective: first native macOS app (SwiftUI) that records a meeting with a select
 - L1 (2026-12-07) Original request: "Necesito desarrollar una aplicación ... o como mínimo viable una app para mi macOS que haga lo mismo, donde yo pueda abrir la app y capture mi micrófono, capture mi interfaz de audio, capture lo que dicen los interlocutores, capture lo que dice todo el mundo y me segmente las reuniones que he tenido en notas, resúmenes, tareas que surgen, quién dijo cada cosa, el guión de lo que se dijo. Puede ser con modelos locales o con modelos en línea, que tengan ambas opciones." Decision the same day: "vamos por una solucion Swift nativa y ya."
 - L2 Spike evidence (meeting-notes-spike, Vault note "Meeting notes app"): Parakeet v3 Spanish usable; real meeting showed silent mic (voice processing) and wrong system rate, both fixed in the spike; real speaker echo removed to 0 leaked words with LocalVQE + gate.
 - L3 (2026-12-07) "con todo, multiagentes sonet y jueces": build both the voice print and the first app version.
+- L4 Scaffold commits 511e88b, 9abbef7 (build green). W1, W2, W3 launched in parallel on Sonnet. Engram mirror pending: the session is bound to project "documents" (session_project_mismatch); retry from the repo.

@@ -67,6 +67,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var voicePrintRemaining = 0
     private var voicePrintJob: Task<Void, Never>?
     static let voicePrintSeconds = 20
+    /// Keeps the device list current when a microphone is plugged in or removed.
+    private var deviceObserver: AudioDeviceChangeObserver?
 
     private enum Keys {
         static let micID = "selectedMicID"
@@ -88,6 +90,9 @@ final class AppModel: ObservableObject {
         captureSystemAudio = defaults.bool(forKey: Keys.captureSystem)
         ownerName = defaults.string(forKey: Keys.ownerName) ?? "Yo"
         refreshDevices()
+        deviceObserver = AudioDeviceChangeObserver { [weak self] in
+            Task { @MainActor in self?.refreshDevices() }
+        }
         refreshSessions()
         voicePrint = voicePrintStore.load()
         selectedSessionID = sessions.first?.id
@@ -95,9 +100,8 @@ final class AppModel: ObservableObject {
 
     // MARK: Devices
 
-    /// Reloads the input device list. Called when a picker appears and from the Refresh button.
-    /// HOOK(device-observer): once Core has a public device-change observer, subscribe to it here
-    /// (in init) and call this method from its callback; nothing else needs to change.
+    /// Reloads the input device list. Called by the device-change observer (a microphone plugged in
+    /// or removed, a new system default), when a picker appears and from the Refresh button.
     func refreshDevices() {
         devices = catalog.inputDevices()
     }
