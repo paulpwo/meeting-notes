@@ -63,6 +63,11 @@ enum SmokeTest {
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let now = Date(timeIntervalSince1970: 1_796_000_000)
         checks.append(("today is named Hoy in Spanish", AppLanguage.current != .es || DayGrouping.title(for: now, now: now, calendar: calendar) == "Hoy"))
+        let generated = MeetingSession(id: "x", title: "Meeting 2026-12-07 14:57", startedAt: now)
+        let typed = MeetingSession(id: "y", title: "Meeting with Ana", startedAt: now)
+        checks.append(("a generated title is shown in the app language",
+                       AppLanguage.current != .es || generated.displayTitle.hasPrefix("Reunión del ")))
+        checks.append(("a typed title is kept", typed.displayTitle == "Meeting with Ana"))
         return checks.map { (name: $0.0, ok: $0.1) }
     }
 

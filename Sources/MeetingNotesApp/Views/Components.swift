@@ -54,17 +54,21 @@ struct AvatarView: View {
 struct StatusPill: View {
     let status: SessionStatus
     var processing = false
+    /// Increased on a selected sidebar row, whose background is the accent color.
+    @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
         let shown: SessionStatus = processing ? .processing : status
+        let onAccent = prominence == .increased
+        let tint = onAccent ? Color.white : color(shown)
         HStack(spacing: 4) {
-            Circle().fill(color(shown)).frame(width: 6, height: 6)
+            Circle().fill(tint).frame(width: 6, height: 6)
             Text(verbatim: shown.displayName)
         }
         .font(.caption2.weight(.semibold))
         .padding(.horizontal, 8).padding(.vertical, 3)
-        .background(color(shown).opacity(0.15), in: Capsule())
-        .foregroundStyle(color(shown))
+        .background(tint.opacity(onAccent ? 0.22 : 0.15), in: Capsule())
+        .foregroundStyle(tint)
     }
 
     private func color(_ status: SessionStatus) -> Color {

@@ -355,7 +355,8 @@ final class AppModel: ObservableObject {
     func saveTitle(_ title: String, for session: MeetingSession) {
         guard var current = self.session(id: session.id) else { return }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != current.title else { return }
+        // Leaving the field with the shown title untouched must not rewrite the session.
+        guard !trimmed.isEmpty, trimmed != current.title, trimmed != current.displayTitle else { return }
         current.title = trimmed
         persist(current)
     }

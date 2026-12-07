@@ -29,6 +29,15 @@ struct SessionDetailView: View {
     @FocusState private var titleFocused: Bool
 
     var body: some View {
+        // The split view can propose an open-ended height to its detail column; without a fixed
+        // frame the scroll views take their full content height and push the whole window
+        // (sidebar included) past its edges. The reader pins the detail to the space it really has.
+        GeometryReader { proxy in
+            layout.frame(width: proxy.size.width, height: proxy.size.height)
+        }
+    }
+
+    private var layout: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 header
@@ -44,7 +53,7 @@ struct SessionDetailView: View {
             .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 10)
             PlayerBar(player: player, transcript: transcript) { Task { await loadAudio() } }
         }
-        .onAppear { title = session.title }
+        .onAppear { title = session.displayTitle }
         .onDisappear { player.stop() }
         .task(id: reloadKey) {
             transcript = model.store.transcript(for: session)
@@ -195,8 +204,8 @@ struct SessionDetailView: View {
 
     /// The "Crear minuta con IA" button with its one-line helper; the same control appears in the
     /// empty states of the minutes and the decisions map.
-    private func createMinutesControl(creating: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func createMinutesControl(creating: Bool, centered: Bool = false) -> some View {
+        VStack(alignment: centered ? .center : .leading, spacing: 4) {
             Button { confirmMinutes = true } label: {
                 if creating {
                     HStack(spacing: 6) { ProgressView().controlSize(.small); Text(verbatim: tr("Creating the minutes...")) }
@@ -210,8 +219,9 @@ struct SessionDetailView: View {
                  ? tr("Minutes need the claude command line tool, which was not found on this Mac. Install Claude Code to enable them.")
                  : tr("Writes a summary, decisions, tasks and a decisions map. Sends the transcript text to Claude (Anthropic), never the audio."))
                 .font(.caption).foregroundStyle(.secondary)
+                .multilineTextAlignment(centered ? .center : .leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 380, alignment: .leading)
+                .frame(maxWidth: 380, alignment: centered ? .center : .leading)
         }
     }
 
@@ -224,7 +234,7 @@ struct SessionDetailView: View {
                            followAudio: $followAudio, onRename: askRename)
         case .minutes:
             MinutesView(text: minutes, isCreating: model.generatingMinutes.contains(session.id),
-                        createAction: AnyView(createMinutesControl(creating: false)))
+                        createAction: AnyView(createMinutesControl(creating: false, centered: true)))
         case .map:
             if let insights {
                 DecisionGraphView(insights: insights,
@@ -245,7 +255,7 @@ struct SessionDetailView: View {
             } else {
                 EmptyStateView(symbol: "point.3.connected.trianglepath.dotted", title: tr("No decisions map yet"),
                                message: tr("The map comes with the minutes: topics, decisions, tasks and people, connected.")) {
-                    createMinutesControl(creating: false)
+                    createMinutesControl(creating: false, centered: true)
                 }
             }
         }

@@ -40,6 +40,17 @@ private extension String {
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
+extension MeetingSession {
+    /// The title to show. A title the recorder generated ("Meeting 2026-12-07 14:57") is shown in
+    /// the app language ("Reunión del 7 dic, 14:57"); a title the owner typed is shown as is.
+    var displayTitle: String {
+        if title.isEmpty { return id }
+        guard title.range(of: #"^Meeting \d{4}-\d{2}-\d{2} \d{2}:\d{2}$"#, options: .regularExpression) != nil else { return title }
+        let style = Date.FormatStyle(locale: AppLanguage.current.locale).day().month(.abbreviated).hour().minute()
+        return trf("Meeting on %@", startedAt.formatted(style))
+    }
+}
+
 struct MainWindowView: View {
     @ObservedObject var model: AppModel
 
@@ -92,7 +103,7 @@ struct SessionRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: session.title.isEmpty ? session.id : session.title)
+            Text(verbatim: session.displayTitle)
                 .font(Typo.rounded(14)).lineLimit(1)
             HStack(spacing: 6) {
                 Text(session.startedAt, format: .dateTime.hour().minute())

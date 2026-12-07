@@ -49,13 +49,18 @@ struct DecisionGraphView: View {
             let layout = GraphLayout(graph: graph)
             let chain = hovered.map { GraphLayout.chain(of: $0, in: graph) } ?? []
             GeometryReader { proxy in
-                let fit = min(1, max(0.3, (proxy.size.width - 8) / layout.size.width))
+                // Fit the whole map, keeping room at the bottom for the legend and the zoom control.
+                let fitWidth = (proxy.size.width - 8) / layout.size.width
+                let fitHeight = (proxy.size.height - 60) / layout.size.height
+                let fit = min(1, max(0.3, min(fitWidth, fitHeight)))
                 let zoom = manualZoom ?? fit
                 ScrollView([.horizontal, .vertical]) {
                     canvas(graph: graph, layout: layout, chain: chain)
                         .frame(width: layout.size.width, height: layout.size.height)
                         .scaleEffect(zoom, anchor: .topLeading)
                         .frame(width: layout.size.width * zoom, height: layout.size.height * zoom, alignment: .topLeading)
+                        // Room under the map so the legend and the zoom control never cover a card.
+                        .padding(.bottom, 56)
                 }
                 .gesture(MagnifyGesture()
                     .onChanged { value in
@@ -94,9 +99,10 @@ struct DecisionGraphView: View {
 
             ForEach(graph.nodes) { node in
                 if let frame = layout.frames[node.id] {
-                    NodeCard(node: node, tint: tint(of: node), people: people, highlighted: hovered == node.id)
+                    // Dimmed cards stay opaque (only their content fades) so links never show through them.
+                    NodeCard(node: node, tint: tint(of: node), people: people, highlighted: hovered == node.id,
+                             dimmed: hovered != nil && !chain.contains(node.id))
                         .frame(width: frame.width, height: frame.height)
-                        .opacity(hovered == nil || chain.contains(node.id) ? 1 : 0.35)
                         .position(x: frame.midX, y: frame.midY)
                         .onHover { inside in
                             if inside { hovered = node.id } else if hovered == node.id { hovered = nil }
@@ -195,9 +201,11 @@ private struct NodeCard: View {
     let tint: Color
     let people: [String]
     let highlighted: Bool
+    var dimmed = false
 
     var body: some View {
         content
+            .opacity(dimmed ? 0.35 : 1)
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(
@@ -206,7 +214,7 @@ private struct NodeCard: View {
                     .overlay(RoundedRectangle(cornerRadius: node.kind == .person ? 28 : Theme.cornerRadius).fill(tint.opacity(highlighted ? 0.16 : 0.08)))
             )
             .overlay(RoundedRectangle(cornerRadius: node.kind == .person ? 28 : Theme.cornerRadius)
-                .strokeBorder(tint.opacity(highlighted ? 0.9 : 0.4), lineWidth: highlighted ? 2 : 1))
+                .strokeBorder(tint.opacity(highlighted ? 0.9 : (dimmed ? 0.15 : 0.4)), lineWidth: highlighted ? 2 : 1))
             .shadow(color: .black.opacity(highlighted ? 0.18 : 0.06), radius: highlighted ? 6 : 2, y: 1)
             .contentShape(Rectangle())
     }

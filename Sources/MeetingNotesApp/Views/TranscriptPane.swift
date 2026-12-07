@@ -168,7 +168,7 @@ private struct TurnCard: View {
 
     @ViewBuilder private var content: some View {
         if let words = turn.words, !words.isEmpty {
-            FlowLayout(spacing: 3, lineSpacing: 3) {
+            FlowLayout(spacing: 0, lineSpacing: 3) {
                 ForEach(Array(words.enumerated()), id: \.offset) { index, word in
                     WordView(text: word.text, state: wordState(index), highlighted: isHit(word.text))
                         .onTapGesture { onSeek(word.start) }
