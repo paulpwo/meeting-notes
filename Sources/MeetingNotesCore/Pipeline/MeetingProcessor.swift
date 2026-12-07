@@ -10,7 +10,8 @@
 //  3. Diarization (SpeakerDiarizer.shared) of the system channel, or of the microphone in room mode
 //     (silent system channel) and, with an owner voice print, in call mode too.
 //  4. TranscriptMerger labels and merges the words; transcript.json and transcript.md are written.
-// Processing again overwrites only derived files (mic.clean.wav, transcript.*); recordings are
+// After a stored session is processed, playback.m4a is prepared too (PlaybackAudio; best effort).
+// Processing again overwrites only derived files (mic.clean.wav, transcript.*, playback.m4a); recordings are
 // never touched. Loaded models are kept between calls.
 
 import FluidAudio
@@ -36,6 +37,8 @@ public final class MeetingProcessor: @unchecked Sendable {
                                                session: session, options: options, progress: progress)
             // Reload so a title or speaker rename made during the run survives; only the status changes.
             try saveStatus(.processed, error: nil, for: session)
+            // Get the listening file ready. It is a convenience: a failure here never fails processing.
+            _ = try? await PlaybackAudio.ensure(for: session, store: store)
             return transcript
         } catch {
             try? saveStatus(.failed, error: error.localizedDescription, for: session)

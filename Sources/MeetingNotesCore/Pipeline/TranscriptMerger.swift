@@ -8,7 +8,8 @@
 //    the diarizer's segment starts stays with its sentence;
 //  - both channels are shifted onto one timeline that starts at the earlier channel;
 //  - words are ordered by sentence start, so two people talking at once keep whole sentences;
-//  - consecutive turns of one speaker are merged when the gap is at most 1.5 s.
+//  - consecutive turns of one speaker are merged when the gap is at most 1.5 s;
+//  - every turn keeps its words with their timeline times (TranscriptTurn.words), for playback.
 // Labels: remote speakers of the system channel are "<remotePrefix> N" in order of appearance; the
 // microphone is the owner unless a voice matcher says otherwise (see `merge`).
 
@@ -170,9 +171,11 @@ public enum TranscriptMerger {
                 if let last = turns.last, last.speaker == sentence.speaker, abs(w.start - last.end) <= gap {
                     turns[turns.count - 1].text += " " + w.word
                     turns[turns.count - 1].end = w.end
+                    turns[turns.count - 1].words?.append(TranscriptWord(text: w.word, start: w.start, end: w.end))
                 } else {
                     turns.append(TranscriptTurn(speaker: sentence.speaker, start: w.start, end: w.end,
-                                                text: w.word, channel: sentence.channel))
+                                                text: w.word, channel: sentence.channel,
+                                                words: [TranscriptWord(text: w.word, start: w.start, end: w.end)]))
                 }
             }
         }
