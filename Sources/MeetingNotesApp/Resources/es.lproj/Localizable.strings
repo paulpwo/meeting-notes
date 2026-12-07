@@ -84,3 +84,8 @@
 "Only the voice print file is removed. Your meetings and recordings are not touched." = "Solo se quita el archivo de la huella de voz. Tus reuniones y grabaciones no se tocan.";
 "Enrolled on %@ (%d s of speech)" = "Registrada el %@ (%d s de voz)";
 "No voice print" = "Sin huella de voz";
+"The system audio level shows while recording." = "El nivel del audio del sistema se muestra al grabar.";
+"Test microphone" = "Probar micrófono";
+"Stop test" = "Detener prueba";
+"Could not start the microphone: %@" = "No se pudo iniciar el micrófono: %@";
+"No speech was found in this recording." = "No se encontró voz en esta grabación.";

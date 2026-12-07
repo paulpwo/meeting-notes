@@ -77,8 +77,18 @@ struct MenuBarView: View {
                 Text(verbatim: trf("Recording %@", clockString(model.elapsed)))
                     .font(.system(.body, design: .monospaced))
             }
-            LevelMeter(title: tr("Microphone"), dBFS: model.levels.micDBFS)
+            LevelMeter(title: tr("Microphone"), dBFS: model.displayedMicDBFS)
             LevelMeter(title: tr("System audio"), dBFS: model.levels.systemDBFS)
+            if !model.isRecording {
+                HStack {
+                    Text(verbatim: tr("The system audio level shows while recording."))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button(model.isTestingMic ? tr("Stop test") : tr("Test microphone")) { model.toggleMicTest() }
+                        .controlSize(.small)
+                }
+            }
 
             if let warning = model.visibleWarning {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
@@ -124,5 +134,58 @@ struct MenuBarView: View {
         .padding(14)
         .frame(width: 320)
         .onAppear { model.refreshDevices() }
+        // A MenuBarExtra panel never reports onDisappear; closing the panel resigns its window's key
+        // status, which ends a running microphone test so the microphone is not left on.
+        .background(PanelKeyObserver(
+            onOpen: { model.refreshDevices() },
+            onClose: { model.stopMicPreview() }))
+    }
+}
+
+/// Calls `onOpen` / `onClose` when the window hosting this view becomes or stops being key.
+struct PanelKeyObserver: NSViewRepresentable {
+    let onOpen: () -> Void
+    let onClose: () -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { context.coordinator.attach(to: view.window) }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.onOpen = onOpen
+        context.coordinator.onClose = onClose
+        if context.coordinator.window == nil {
+            DispatchQueue.main.async { context.coordinator.attach(to: nsView.window) }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onOpen: onOpen, onClose: onClose) }
+
+    final class Coordinator {
+        var onOpen: () -> Void
+        var onClose: () -> Void
+        weak var window: NSWindow?
+        private var tokens: [NSObjectProtocol] = []
+
+        init(onOpen: @escaping () -> Void, onClose: @escaping () -> Void) {
+            self.onOpen = onOpen
+            self.onClose = onClose
+        }
+
+        func attach(to window: NSWindow?) {
+            guard let window, self.window == nil else { return }
+            self.window = window
+            let center = NotificationCenter.default
+            tokens.append(center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+                self?.onOpen()
+            })
+            tokens.append(center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
+                self?.onClose()
+            })
+        }
+
+        deinit { tokens.forEach(NotificationCenter.default.removeObserver) }
     }
 }

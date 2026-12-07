@@ -201,6 +201,11 @@ struct TranscriptView: View {
                     }
                     .padding(.vertical, 4)
                 }
+            } else if transcript != nil {
+                // Processed, but the recognizer found no words (silence or non-speech audio).
+                Text(verbatim: tr("No speech was found in this recording."))
+                    .foregroundStyle(.secondary)
+                Spacer()
             } else {
                 Text(verbatim: tr("There is no transcript yet. Use Process to create one."))
                     .foregroundStyle(.secondary)
@@ -248,8 +253,13 @@ struct MinutesView: View {
     var body: some View {
         if let text, !text.isEmpty {
             ScrollView {
-                Text(rendered(text)).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(MarkdownBlock.parse(text).enumerated()), id: \.offset) { _, block in
+                        blockView(block)
+                    }
+                }
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
             Text(verbatim: tr("No minutes yet. Use Generate minutes when you want them."))
@@ -258,9 +268,84 @@ struct MinutesView: View {
         }
     }
 
-    /// Inline-only Markdown keeps line breaks and shows list and heading markers as written.
-    private func rendered(_ markdown: String) -> AttributedString {
+    @ViewBuilder
+    private func blockView(_ block: MarkdownBlock) -> some View {
+        switch block {
+        case .heading(let level, let text):
+            Text(inline(text))
+                .font(level == 1 ? .title2.bold() : (level == 2 ? .title3.weight(.semibold) : .headline))
+                .padding(.top, level == 1 ? 0 : 6)
+        case .paragraph(let text):
+            Text(inline(text)).fixedSize(horizontal: false, vertical: true)
+        case .listItem(let marker, let text):
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(verbatim: marker).foregroundStyle(.secondary).monospacedDigit()
+                Text(inline(text)).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, 4)
+        case .table(let rows):
+            Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 6) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, cells in
+                    GridRow {
+                        ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+                            Text(inline(cell))
+                                .fontWeight(index == 0 ? .semibold : .regular)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    if index == 0 { Divider() }
+                }
+            }
+            .padding(10)
+            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+        }
+    }
+
+    /// Bold, italics, code and links inside one block.
+    private func inline(_ markdown: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         return (try? AttributedString(markdown: markdown, options: options)) ?? AttributedString(markdown)
+    }
+}
+
+/// The few Markdown blocks the minutes use: headings, paragraphs, list items and pipe tables.
+/// SwiftUI's Text renders only inline Markdown, so blocks are split here and styled one by one.
+enum MarkdownBlock {
+    case heading(level: Int, text: String)
+    case paragraph(String)
+    case listItem(marker: String, text: String)
+    case table([[String]])
+
+    static func parse(_ markdown: String) -> [MarkdownBlock] {
+        var blocks: [MarkdownBlock] = []
+        var tableRows: [[String]] = []
+        func flushTable() {
+            if !tableRows.isEmpty { blocks.append(.table(tableRows)); tableRows = [] }
+        }
+        for raw in markdown.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("|") {
+                let cells = line.trimmingCharacters(in: CharacterSet(charactersIn: "|"))
+                    .components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+                // The |---|---| separator row carries no content.
+                if !cells.allSatisfy({ !$0.isEmpty && $0.allSatisfy { "-:".contains($0) } }) { tableRows.append(cells) }
+                continue
+            }
+            flushTable()
+            if line.isEmpty { continue }
+            if let hashes = line.firstIndex(where: { $0 != "#" }), line.hasPrefix("#"), line[hashes] == " " {
+                let level = line.distance(from: line.startIndex, to: hashes)
+                blocks.append(.heading(level: level, text: String(line[hashes...]).trimmingCharacters(in: .whitespaces)))
+            } else if line.hasPrefix("- ") || line.hasPrefix("* ") {
+                blocks.append(.listItem(marker: "•", text: String(line.dropFirst(2))))
+            } else if let dot = line.firstIndex(of: "."), line[..<dot].allSatisfy(\.isNumber), !line[..<dot].isEmpty,
+                      line[line.index(after: dot)...].hasPrefix(" ") {
+                blocks.append(.listItem(marker: String(line[...dot]), text: String(line[line.index(dot, offsetBy: 2)...])))
+            } else {
+                blocks.append(.paragraph(line))
+            }
+        }
+        flushTable()
+        return blocks
     }
 }

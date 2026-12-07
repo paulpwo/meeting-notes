@@ -20,7 +20,8 @@ public enum MinutesPrompt {
     }
 
     /// The full prompt: English instructions, output in the transcript's language.
-    public static func build(for transcript: Transcript, session: MeetingSession) -> String {
+    public static func build(for transcript: Transcript, session: MeetingSession, ownerLabel: String = SpeakerLabels().owner) -> String {
+        let ownerName = session.speakerNames[ownerLabel] ?? ownerLabel
         let names = transcript.speakers.map { session.speakerNames[$0] ?? $0 }
         let date = DateFormatter.minutesDate.string(from: session.startedAt)
         return """
@@ -32,6 +33,8 @@ public enum MinutesPrompt {
         - The transcript is automatic and may contain recognition errors; fix an obvious error only when \
         the context makes it certain, and mention the doubtful passages in the quality note.
         - Speaker labels come from an automatic speaker separation and may be wrong.
+        - The label "\(ownerName)" is the person who recorded the meeting (the owner of these notes); \
+        in Participants give it the identity "the person who recorded the meeting" unless the transcript names them.
 
         Produce exactly these sections, in this order:
         1. A title line: "# <title>" (use "\(session.title)" unless the content clearly calls for a better one).
@@ -87,8 +90,12 @@ public struct ClaudeCLIMinutesGenerator: MinutesGenerating {
         return nil
     }
 
-    public init(cliURL: URL, timeout: TimeInterval = 300) {
+    /// Label of the owner in transcripts ("Yo" by default), so the minutes know who recorded.
+    private let ownerLabel: String
+
+    public init(cliURL: URL, timeout: TimeInterval = 300, ownerLabel: String = SpeakerLabels().owner) {
         self.cliURL = cliURL
+        self.ownerLabel = ownerLabel
         self.timeout = timeout
     }
 
@@ -96,7 +103,7 @@ public struct ClaudeCLIMinutesGenerator: MinutesGenerating {
         guard FileManager.default.isExecutableFile(atPath: cliURL.path) else {
             throw MeetingNotesError.notFound("the claude CLI was not found at \(cliURL.path)")
         }
-        let prompt = MinutesPrompt.build(for: transcript, session: session)
+        let prompt = MinutesPrompt.build(for: transcript, session: session, ownerLabel: ownerLabel)
         let output = try await Self.run(cli: cliURL, stdin: prompt, timeout: timeout)
         let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
@@ -109,7 +116,13 @@ public struct ClaudeCLIMinutesGenerator: MinutesGenerating {
     private static func run(cli: URL, stdin prompt: String, timeout: TimeInterval) async throws -> String {
         let process = Process()
         process.executableURL = cli
-        process.arguments = ["-p", "--output-format", "text", "--no-session-persistence", "--tools", ""]
+        // Isolated from the owner's own Claude Code setup: only project settings are loaded and the run
+        // happens in an empty folder of the app's caches, so user hooks, plugins, MCP servers and
+        // CLAUDE.md files neither run nor reach the prompt (one of them made macOS ask for access to
+        // ~/Documents). The login itself still comes from the keychain, as for any claude run.
+        process.arguments = ["-p", "--output-format", "text", "--no-session-persistence", "--tools", "",
+                             "--setting-sources", "project", "--strict-mcp-config"]
+        process.currentDirectoryURL = isolatedWorkingDirectory()
         let input = Pipe(), output = Pipe(), error = Pipe()
         process.standardInput = input
         process.standardOutput = output
@@ -175,4 +188,12 @@ private final class LockedFlag: @unchecked Sendable {
     private var flag = false
     func set() { lock.lock(); flag = true; lock.unlock() }
     var value: Bool { lock.lock(); defer { lock.unlock() }; return flag }
+}
+
+/// An empty folder under the user's caches where the claude CLI runs, so it finds no project files.
+private func isolatedWorkingDirectory() -> URL {
+    let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+    let folder = caches.appendingPathComponent("MeetingNotes/claude-run", isDirectory: true)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    return folder
 }

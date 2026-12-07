@@ -84,3 +84,8 @@
 "Only the voice print file is removed. Your meetings and recordings are not touched." = "Only the voice print file is removed. Your meetings and recordings are not touched.";
 "Enrolled on %@ (%d s of speech)" = "Enrolled on %@ (%d s of speech)";
 "No voice print" = "No voice print";
+"The system audio level shows while recording." = "The system audio level shows while recording.";
+"Test microphone" = "Test microphone";
+"Stop test" = "Stop test";
+"Could not start the microphone: %@" = "Could not start the microphone: %@";
+"No speech was found in this recording." = "No speech was found in this recording.";

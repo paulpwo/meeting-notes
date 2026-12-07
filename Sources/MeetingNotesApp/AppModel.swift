@@ -35,6 +35,8 @@ final class AppModel: ObservableObject {
                 savedMicName = device.name
                 defaults.set(device.name, forKey: Keys.micName)
             }
+            // The panel's live meter follows the newly chosen microphone.
+            if previewActive { startMicPreview() }
         }
     }
     /// Name remembered for the saved microphone, to show it when it is not connected.
@@ -67,6 +69,18 @@ final class AppModel: ObservableObject {
     @Published private(set) var voicePrintRemaining = 0
     private var voicePrintJob: Task<Void, Never>?
     static let voicePrintSeconds = 20
+    /// Live microphone level shown in the menu panel while not recording.
+    @Published private(set) var previewMicDBFS: Float = -160
+    /// True while the owner's microphone test runs (the live meter in the panel).
+    @Published private(set) var isTestingMic = false
+    private let micMonitor = MicLevelMonitor()
+    private var previewActive = false
+    private var micTestTimeout: Task<Void, Never>?
+    /// Bumped on every preview start and stop, so a start that finishes late (after a permission
+    /// prompt) can tell it was cancelled meanwhile and switch the microphone back off.
+    private var previewGeneration = 0
+    /// How long a microphone test keeps the meter live before it stops on its own.
+    static let micTestSeconds: UInt64 = 15
     /// Keeps the device list current when a microphone is plugged in or removed.
     private var deviceObserver: AudioDeviceChangeObserver?
 
@@ -128,8 +142,79 @@ final class AppModel: ObservableObject {
         return recorderWarning
     }
 
+    // MARK: Microphone preview
+
+    /// Starts or stops the owner's microphone test: the panel's microphone meter goes live for
+    /// micTestSeconds and then stops on its own, so the microphone is never left on unasked.
+    func toggleMicTest() {
+        if isTestingMic { stopMicPreview(); return }
+        guard !isRecording else { return }
+        startMicPreview()
+        micTestTimeout?.cancel()
+        micTestTimeout = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.micTestSeconds * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.stopMicPreview()
+        }
+    }
+
+    /// Starts the live microphone meter. Runs the capture start off the main thread because the
+    /// first start may wait for the microphone permission prompt.
+    func startMicPreview() {
+        guard !isRecording else { return }
+        previewActive = true
+        isTestingMic = true
+        previewGeneration += 1
+        let generation = previewGeneration
+        let micID = effectiveMicID
+        let monitor = micMonitor
+        Task.detached { [weak self] in
+            do {
+                try monitor.start(micDeviceID: micID) { level in
+                    Task { @MainActor in
+                        guard let self, self.previewActive else { return }
+                        self.previewMicDBFS = Self.smoothed(self.previewMicDBFS, level)
+                    }
+                }
+                // The test may have been cancelled while the start waited (permission prompt).
+                await MainActor.run {
+                    guard let self, self.previewActive, self.previewGeneration == generation else {
+                        monitor.stop()
+                        return
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    self?.stopMicPreview()
+                    self?.errorMessage = trf("Could not start the microphone: %@", error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    /// Stops the live microphone meter (menu panel closed, or a recording starts).
+    func stopMicPreview() {
+        micTestTimeout?.cancel()
+        micTestTimeout = nil
+        isTestingMic = false
+        previewActive = false
+        previewGeneration += 1
+        micMonitor.stop()
+        previewMicDBFS = -160
+    }
+
+    /// Meter ballistics: rises at once, falls at most 4 dB per update (about 40 dB a second), so a
+    /// 100 ms window that happened to receive no buffer does not flash the bar to zero.
+    nonisolated static func smoothed(_ previous: Float, _ new: Float) -> Float {
+        new >= previous ? new : max(new, previous - 4)
+    }
+
+    /// Level the menu meter shows for the microphone: the recording's while recording, else the preview.
+    var displayedMicDBFS: Float { isRecording ? levels.micDBFS : previewMicDBFS }
+
     func startRecording() {
         guard !isRecording, !isStopping, voicePrintTask == .idle || isFailedVoicePrint else { return }
+        stopMicPreview()
         refreshDevices()
         errorMessage = nil
         recorderWarning = nil
@@ -187,7 +272,9 @@ final class AppModel: ObservableObject {
     private func handle(_ event: RecorderEvent) {
         switch event {
         case .levels(let value):
-            levels = value
+            levels = ChannelLevels(micDBFS: Self.smoothed(levels.micDBFS, value.micDBFS),
+                                   systemDBFS: Self.smoothed(levels.systemDBFS, value.systemDBFS),
+                                   micSilentSeconds: value.micSilentSeconds)
         case .warning(let text):
             recorderWarning = text
         case .failed(let text):
@@ -304,7 +391,7 @@ final class AppModel: ObservableObject {
         guard let cli = claudeCLI, !generatingMinutes.contains(session.id),
               let transcript = store.transcript(for: session) else { return }
         generatingMinutes.insert(session.id)
-        let generator = ClaudeCLIMinutesGenerator(cliURL: cli)
+        let generator = ClaudeCLIMinutesGenerator(cliURL: cli, ownerLabel: ownerName)
         let url = store.folder(for: session).appendingPathComponent(SessionFiles.minutes)
         Task {
             do {

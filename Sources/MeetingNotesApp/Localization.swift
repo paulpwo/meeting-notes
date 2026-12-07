@@ -79,5 +79,6 @@ func clockString(_ seconds: TimeInterval) -> String {
 
 /// Maps a dBFS level to 0...1 for a meter (-60 dB and below is empty).
 func meterFraction(_ dBFS: Float) -> Double {
-    Double(min(1, max(0, (dBFS + 60) / 60)))
+    // -80 dBFS to 0: a quiet room (about -70) still shows a sliver, so a live microphone is visible.
+    Double(min(1, max(0, (dBFS + 80) / 80)))
 }

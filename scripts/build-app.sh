@@ -22,5 +22,10 @@ for bundle in "$BIN_DIR"/*.bundle; do
     cp -R "$bundle" "$APP/Contents/Resources/"
 done
 
-codesign --force --deep -s - "$APP"
+# Sign with a stable identity when one exists: macOS keeps the microphone and system-audio
+# permissions only while the signature's identity stays the same, so an ad-hoc signature ("-")
+# makes it ask again after every build. Override with SIGN_IDENTITY="<name>" or SIGN_IDENTITY=-.
+IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development|Developer ID Application/ {print $2; exit}')}"
+codesign --force --deep -s "${IDENTITY:--}" "$APP"
+echo "signed with: ${IDENTITY:--}" >&2
 echo "$APP"
