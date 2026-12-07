@@ -4,9 +4,32 @@
 // same way in the transcript, the player timeline, the talk-time bar and the decisions map, so a
 // person is recognizable by color everywhere. Owned by the parent; writers use it, never fork it.
 
+import AppKit
 import SwiftUI
 
 enum Theme {
+    /// A color with one value for light mode and one for dark mode.
+    static func adaptive(light: NSColor, dark: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        }
+    }
+
+    private static func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> NSColor {
+        NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
+    }
+
+    // Surfaces, from the back of the window to the front. Dark mode is a deep ink, never system grey.
+    static let canvasNS = adaptive(light: rgb(0xF5F4F8), dark: rgb(0x0B0B10))
+    static let canvas = Color(nsColor: canvasNS)
+    static let sidebar = Color(nsColor: adaptive(light: rgb(0xECEAF1), dark: rgb(0x0F0F15)))
+    static let surface = Color(nsColor: adaptive(light: rgb(0xFFFFFF), dark: rgb(0x16161E)))
+    static let surfaceRaised = Color(nsColor: adaptive(light: rgb(0xFFFFFF), dark: rgb(0x1D1D27)))
+    static let hairline = Color(nsColor: adaptive(light: rgb(0x000000, 0.08), dark: rgb(0xFFFFFF, 0.07)))
+    static let field = Color(nsColor: adaptive(light: rgb(0x000000, 0.05), dark: rgb(0xFFFFFF, 0.06)))
+    static let textMuted = Color(nsColor: adaptive(light: rgb(0x6B6878), dark: rgb(0x9A98AA)))
+
     /// Main accent: a warm coral to violet sweep, used sparingly (record button, primary actions).
     static let accentGradient = LinearGradient(
         colors: [Color(red: 0.98, green: 0.45, blue: 0.36), Color(red: 0.62, green: 0.38, blue: 0.95)],
