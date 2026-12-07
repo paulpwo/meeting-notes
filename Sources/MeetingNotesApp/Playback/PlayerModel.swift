@@ -157,6 +157,8 @@ final class PlayerModel: ObservableObject {
     /// Jumps to a time (clicking a turn, a word or a node of the decisions map).
     func seek(to seconds: Double) {
         guard let player, state == .ready else { return }
+        // A click or skip ends any drag whose end never arrived, so the clock moves again.
+        isScrubbing = false
         let target = min(max(0, seconds), duration > 0 ? duration : seconds)
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         currentTime = target

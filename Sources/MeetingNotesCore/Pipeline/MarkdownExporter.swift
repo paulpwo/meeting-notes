@@ -18,7 +18,9 @@ public enum MarkdownExporter {
 
     /// "mm:ss"; minutes keep counting past 59.
     static func stamp(_ seconds: Double) -> String {
-        let total = max(0, Int(seconds))
+        // Never trap on a damaged time: non-finite becomes 0, anything past 24 h is capped.
+        guard seconds.isFinite else { return "00:00" }
+        let total = Int(min(max(0, seconds), 86_400))
         return String(format: "%02d:%02d", total / 60, total % 60)
     }
 

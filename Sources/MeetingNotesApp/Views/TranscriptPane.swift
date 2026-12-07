@@ -168,6 +168,8 @@ private struct TurnCard: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("\(displayName), \(clockString(turn.start)), \(turn.text)")
         .accessibilityAction { onSeek(turn.start) }
+        // The combined element hides the inner rename button from VoiceOver; offer it as a named action.
+        .accessibilityAction(named: Text(verbatim: tr("Rename speaker"))) { onRename() }
     }
 
     @ViewBuilder private var content: some View {
