@@ -40,6 +40,7 @@ struct SettingsView: View {
             }
             appearance
             TranscriptionModelsSection()
+            MinutesEngineSection()
             UpdatesSection()
             Section {
                 TextField(tr("Your name in transcripts"), text: $model.ownerName)

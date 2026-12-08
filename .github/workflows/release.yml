@@ -94,6 +94,7 @@ jobs:
           build/MeetingNotes.app/Contents/MacOS/MeetingNotes --smoke-test | tee smoke.json
           grep -q '"resourceBundleInsideApp":true' smoke.json
           grep -q '"resourceBundleFound":true' smoke.json
+          grep -q '"mapImageRendered":true' smoke.json
           ! grep -q '"ok":false' smoke.json
 
       - name: Build the command line tool

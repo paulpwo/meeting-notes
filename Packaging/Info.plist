@@ -21,6 +21,11 @@
         <string>en</string>
     </array>
     <key>LSMinimumSystemVersion</key><string>14.2</string>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <!-- Plain HTTP only for a custom minutes API on this Mac or the local network (Ollama, LM Studio). -->
+        <key>NSAllowsLocalNetworking</key><true/>
+    </dict>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSMicrophoneUsageDescription</key>

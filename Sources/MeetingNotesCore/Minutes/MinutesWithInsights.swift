@@ -1,13 +1,13 @@
 // MinutesWithInsights.swift
 //
-// One claude run, two outputs: the minutes (minutes.md, with the Mermaid decisions map appended)
+// One engine run, two outputs: the minutes (minutes.md, with the Mermaid decisions map appended)
 // and the structured insights (insights.json) that drive the in-app decisions map. A missing or
 // malformed JSON block never fails the run: the owner keeps the minutes and the map is simply absent.
-// PRIVACY: same as ClaudeCLIMinutesGenerator, this sends the transcript to Anthropic.
+// PRIVACY: same as the engines, this sends the transcript to the chosen model provider.
 
 import Foundation
 
-/// Minutes plus the decisions map from one claude run.
+/// Minutes plus the decisions map from one engine run.
 public struct MinutesResult: Sendable, Equatable {
     /// The text written to minutes.md.
     public var markdown: String
@@ -15,20 +15,17 @@ public struct MinutesResult: Sendable, Equatable {
     public init(markdown: String, insights: MeetingInsights?) { self.markdown = markdown; self.insights = insights }
 }
 
-extension ClaudeCLIMinutesGenerator {
-    /// Runs claude once, writes minutes.md and insights.json into the session folder and returns both.
+extension MinutesTextGenerating {
+    /// Runs the engine once, writes minutes.md and insights.json into the session folder and returns both.
     /// When the answer holds no usable JSON, insights.json from an earlier run (a derived file that no
     /// longer matches the new minutes) is removed and `insights` is nil.
     public func minutesWithInsights(for transcript: Transcript, session: MeetingSession,
                                     store: SessionStore = SessionStore()) async throws -> MinutesResult {
-        guard FileManager.default.isExecutableFile(atPath: cliURL.path) else {
-            throw MeetingNotesError.notFound("the claude CLI was not found at \(cliURL.path)")
-        }
         let prompt = MinutesPrompt.build(for: transcript, session: session, ownerLabel: ownerLabel, includeInsights: true)
-        let output = try await Self.run(cli: cliURL, stdin: prompt, timeout: timeout)
+        let output = try await complete(prompt: prompt)
         let split = MinutesOutputParser.split(output)
         guard !split.markdown.isEmpty else {
-            throw MeetingNotesError.processingFailed("the claude CLI returned empty minutes")
+            throw MeetingNotesError.processingFailed("\(sourceLabel) returned empty minutes")
         }
         let insights = split.json.flatMap(MinutesOutputParser.parse(json:))
         var markdown = split.markdown

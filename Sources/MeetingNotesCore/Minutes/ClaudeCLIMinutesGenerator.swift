@@ -1,9 +1,11 @@
 // ClaudeCLIMinutesGenerator.swift
 //
-// Meeting minutes through the local `claude` CLI (`claude -p`, prompt on stdin, no tools).
+// The minutes prompt, and the agent engines: an installed command line agent (claude, pi,
+// gentle-shell or opencode) runs once, prompt on stdin, with no tools, no saved session and none of
+// the owner's own extensions, hooks or MCP servers.
 //
-// PRIVACY: this sends the whole transcript to Anthropic. It must only run when the owner asks for
-// minutes; the caller decides. Never call it from enrolment, recording or processing.
+// PRIVACY: this sends the whole transcript to the agent's model provider. It must only run when the
+// owner asks for minutes; the caller decides. Never call it from enrolment, recording or processing.
 
 import Foundation
 
@@ -91,131 +93,182 @@ extension DateFormatter {
     }()
 }
 
-/// Minutes through the local `claude` CLI. See the privacy note at the top of the file.
-public struct ClaudeCLIMinutesGenerator: MinutesGenerating {
-    let cliURL: URL
-    let timeout: TimeInterval
-
-    /// Where `claude` usually lives. GUI apps get a minimal PATH, so the fixed paths come first.
-    public static func locateCLI() -> URL? {
-        let fixed = [
-            NSHomeDirectory() + "/.local/bin/claude",
-            "/opt/homebrew/bin/claude",
-            "/usr/local/bin/claude",
-        ]
-        let fromPath = (ProcessInfo.processInfo.environment["PATH"] ?? "")
-            .split(separator: ":").map { String($0) + "/claude" }
-        let fileManager = FileManager.default
-        for path in fixed + fromPath where fileManager.isExecutableFile(atPath: path) {
-            return URL(fileURLWithPath: path)
-        }
-        return nil
-    }
-
+/// Something that turns the minutes prompt into text. Every engine conforms; the minutes and the
+/// decisions map are built on top of it (see MinutesWithInsights.swift).
+public protocol MinutesTextGenerating: MinutesGenerating {
     /// Label of the owner in transcripts ("Yo" by default), so the minutes know who recorded.
-    let ownerLabel: String
+    var ownerLabel: String { get }
+    /// Names the engine in errors ("the claude CLI", "the API").
+    var sourceLabel: String { get }
+    func complete(prompt: String) async throws -> String
+}
 
-    public init(cliURL: URL, timeout: TimeInterval = 300, ownerLabel: String = SpeakerLabels().owner) {
-        self.cliURL = cliURL
-        self.ownerLabel = ownerLabel
-        self.timeout = timeout
-    }
-
+extension MinutesTextGenerating {
     public func minutes(for transcript: Transcript, session: MeetingSession) async throws -> String {
-        guard FileManager.default.isExecutableFile(atPath: cliURL.path) else {
-            throw MeetingNotesError.notFound("the claude CLI was not found at \(cliURL.path)")
-        }
         let prompt = MinutesPrompt.build(for: transcript, session: session, ownerLabel: ownerLabel)
-        let output = try await Self.run(cli: cliURL, stdin: prompt, timeout: timeout)
-        let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = try await complete(prompt: prompt).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
-            throw MeetingNotesError.processingFailed("the claude CLI returned empty minutes")
+            throw MeetingNotesError.processingFailed("\(sourceLabel) returned empty minutes")
         }
         return text + "\n"
     }
+}
 
-    /// Runs `claude -p` non-interactively: prompt on stdin, no tools, nothing saved to disk.
-    static func run(cli: URL, stdin prompt: String, timeout: TimeInterval) async throws -> String {
-        let process = Process()
-        process.executableURL = cli
-        // Isolated from the owner's own Claude Code setup: only project settings are loaded and the run
-        // happens in an empty folder of the app's caches, so user hooks, plugins, MCP servers and
-        // CLAUDE.md files neither run nor reach the prompt (one of them made macOS ask for access to
-        // ~/Documents). The login itself still comes from the keychain, as for any claude run.
-        process.arguments = ["-p", "--output-format", "text", "--no-session-persistence", "--tools", "",
-                             "--setting-sources", "project", "--strict-mcp-config"]
-        process.currentDirectoryURL = isolatedWorkingDirectory()
-        let input = Pipe(), output = Pipe(), error = Pipe()
-        process.standardInput = input
-        process.standardOutput = output
-        process.standardError = error
+/// An installed agent run once from the command line. See the privacy note at the top of the file.
+public struct AgentCLIMinutesGenerator: MinutesTextGenerating {
+    public let agent: MinutesEngine
+    public let cliURL: URL
+    public let model: String?
+    public let effort: String?
+    let timeout: TimeInterval
+    public let ownerLabel: String
 
-        let outBuffer = LockedData(), errBuffer = LockedData()
-        output.fileHandleForReading.readabilityHandler = { outBuffer.append($0.availableData) }
-        error.fileHandleForReading.readabilityHandler = { errBuffer.append($0.availableData) }
-        let timedOut = LockedFlag()
+    /// Where `claude` usually lives.
+    public static func locateCLI() -> URL? { locate(.claudeCode) }
 
-        return try await withCheckedThrowingContinuation { continuation in
-            process.terminationHandler = { finished in
-                output.fileHandleForReading.readabilityHandler = nil
-                error.fileHandleForReading.readabilityHandler = nil
-                // After a timeout a grandchild may still hold the pipes open; do not wait for it.
-                if !timedOut.value {
-                    outBuffer.append(output.fileHandleForReading.readDataToEndOfFile())
-                    errBuffer.append(error.fileHandleForReading.readDataToEndOfFile())
-                }
-                let stderrTail = String(decoding: errBuffer.data.suffix(2_000), as: UTF8.self)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                if timedOut.value {
-                    continuation.resume(throwing: MeetingNotesError.processingFailed(
-                        "the claude CLI timed out after \(Int(timeout)) s\(stderrTail.isEmpty ? "" : ": " + stderrTail)"))
-                } else if finished.terminationStatus != 0 {
-                    continuation.resume(throwing: MeetingNotesError.processingFailed(
-                        "the claude CLI exited with status \(finished.terminationStatus)\(stderrTail.isEmpty ? "" : ": " + stderrTail)"))
-                } else {
-                    continuation.resume(returning: String(decoding: outBuffer.data, as: UTF8.self))
-                }
-            }
-            do {
-                try process.run()
-            } catch {
-                continuation.resume(throwing: MeetingNotesError.processingFailed("could not start the claude CLI: \(error.localizedDescription)"))
-                return
-            }
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                if process.isRunning {
-                    timedOut.set()
-                    process.terminate()
-                }
-            }
-            // Feed the prompt from a background queue so a large transcript cannot block on a full pipe.
-            DispatchQueue.global().async {
-                try? input.fileHandleForWriting.write(contentsOf: Data(prompt.utf8))
-                try? input.fileHandleForWriting.close()
+    /// The agent's command, or nil when it is not installed (or the engine is not an agent).
+    public static func locate(_ agent: MinutesEngine) -> URL? {
+        agent.commandName.flatMap(ProcessRunner.locate)
+    }
+
+    public init(cliURL: URL, agent: MinutesEngine = .claudeCode, model: String? = nil, effort: String? = nil,
+                timeout: TimeInterval = 600, ownerLabel: String = SpeakerLabels().owner) {
+        self.agent = agent
+        self.cliURL = cliURL
+        self.model = model
+        self.effort = effort
+        self.timeout = timeout
+        self.ownerLabel = ownerLabel
+    }
+
+    public var sourceLabel: String { "the \(agent.commandName ?? agent.rawValue) CLI" }
+
+    /// Pi's system prompt replaces its default coding-assistant one.
+    static let systemPrompt = "You write meeting minutes from automatic transcripts. Follow the user's instructions exactly and answer with the requested document only."
+
+    /// OpenCode has no flag that turns every tool off, so the run gets an inline agent with all
+    /// tools disabled and every permission denied.
+    static let openCodeConfig: String = {
+        let config: [String: Any] = [
+            "permission": ["*": "deny"],
+            "tools": ["*": false],
+            "agent": ["meeting-notes": ["mode": "primary", "description": "Writes meeting minutes",
+                                        "prompt": systemPrompt, "tools": ["*": false]]],
+        ]
+        let data = (try? JSONSerialization.data(withJSONObject: config, options: [.sortedKeys])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }()
+
+    /// The command line for one run. Pure, so it can be tested.
+    public static func arguments(agent: MinutesEngine, model: String?, effort: String?) -> [String] {
+        switch agent {
+        case .claudeCode:
+            // Isolated from the owner's own Claude Code setup: only project settings are loaded and the
+            // run happens in an empty folder of the app's caches, so user hooks, plugins, MCP servers and
+            // CLAUDE.md files neither run nor reach the prompt. The login still comes from the keychain.
+            var args = ["-p", "--output-format", "text", "--no-session-persistence", "--tools", "",
+                        "--setting-sources", "project", "--strict-mcp-config"]
+            if let model { args += ["--model", model] }
+            if let effort { args += ["--effort", effort] }
+            return args
+        case .pi, .gentleShell:
+            var args = ["-p", "--mode", "text", "--no-tools", "--no-session", "--no-extensions", "--no-skills",
+                        "--no-prompt-templates", "--no-context-files", "--no-mcp", "--no-approve", "--no-themes",
+                        "--system-prompt", systemPrompt]
+            if let model { args += ["--model", model] }
+            if let effort { args += ["--thinking", effort] }
+            // gentle-shell is Pi with its own home: Pi's flags go after "--".
+            return agent == .gentleShell ? ["--"] + args : args
+        case .opencode:
+            var args = ["run", "--standalone", "--agent", "meeting-notes", "--format", "json"]
+            // The effort is the model variant, so it needs a model.
+            if let model { args += ["-m", effort.map { model + "#" + $0 } ?? model] }
+            return args
+        case .customAPI:
+            return []
+        }
+    }
+
+    public func complete(prompt: String) async throws -> String {
+        guard FileManager.default.isExecutableFile(atPath: cliURL.path) else {
+            throw MeetingNotesError.notFound("\(sourceLabel) was not found at \(cliURL.path)")
+        }
+        let output = try await ProcessRunner.run(
+            executable: cliURL, arguments: Self.arguments(agent: agent, model: model, effort: effort),
+            stdin: prompt, timeout: timeout, label: sourceLabel,
+            environment: agent == .opencode ? ["OPENCODE_CONFIG_CONTENT": Self.openCodeConfig] : [:])
+        return agent == .opencode ? try Self.openCodeText(fromJSONLines: output) : output
+    }
+
+    /// The answer text from `opencode run --format json`: one JSON event per line; text parts are
+    /// joined, an error event becomes an error.
+    public static func openCodeText(fromJSONLines output: String) throws -> String {
+        var text = ""
+        for line in output.split(whereSeparator: \.isNewline) {
+            guard let data = line.data(using: .utf8),
+                  let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+            let type = event["type"] as? String
+            let part = event["part"] as? [String: Any]
+            if type == "text", let piece = part?["text"] as? String {
+                text += piece
+            } else if type == "error" {
+                let error = event["error"] as? [String: Any]
+                let message = (error?["data"] as? [String: Any])?["message"] as? String
+                    ?? error?["message"] as? String ?? error?["name"] as? String ?? "unknown error"
+                throw MeetingNotesError.processingFailed("the opencode CLI failed: \(message)")
             }
         }
+        return text
+    }
+
+    // MARK: Models
+
+    /// A model an engine offers.
+    public struct ModelOption: Hashable, Sendable, Identifiable {
+        public let id: String
+        /// False when the agent says the model does not think, so effort does not apply.
+        public let supportsEffort: Bool
+        public init(id: String, supportsEffort: Bool = true) { self.id = id; self.supportsEffort = supportsEffort }
+    }
+
+    /// Claude Code has no model listing; these aliases always follow the latest models.
+    public static let claudeAliases = ["sonnet", "opus", "haiku"]
+
+    /// The models the agent offers with the owner's sign-ins.
+    public static func listModels(agent: MinutesEngine, cliURL: URL) async throws -> [ModelOption] {
+        switch agent {
+        case .claudeCode:
+            return claudeAliases.map { ModelOption(id: $0) }
+        case .pi, .gentleShell:
+            let args = (agent == .gentleShell ? ["--"] : []) + ["--list-models"]
+            let output = try await ProcessRunner.run(executable: cliURL, arguments: args, stdin: "", timeout: 60,
+                                                     label: "the \(agent.commandName ?? "") CLI")
+            return parsePiModels(output)
+        case .opencode:
+            let output = try await ProcessRunner.run(executable: cliURL, arguments: ["models", "--standalone"], stdin: "",
+                                                     timeout: 60, label: "the opencode CLI")
+            return output.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { $0.contains("/") && !$0.contains(" ") }.map { ModelOption(id: $0) }
+        case .customAPI:
+            return []
+        }
+    }
+
+    /// `pi --list-models` prints a table: provider, model, context, max-out, thinking, images.
+    public static func parsePiModels(_ output: String) -> [ModelOption] {
+        var options: [ModelOption] = []
+        var columns: [String]?
+        for line in output.split(whereSeparator: \.isNewline) {
+            let fields = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+            if fields.first == "provider", fields.dropFirst().first == "model" { columns = fields; continue }
+            guard let columns, fields.count >= 2 else { continue }
+            let thinkingIndex = columns.firstIndex(of: "thinking")
+            let thinks = thinkingIndex.map { $0 < fields.count ? fields[$0] != "no" : true } ?? true
+            options.append(ModelOption(id: fields[0] + "/" + fields[1], supportsEffort: thinks))
+        }
+        return options
     }
 }
 
-/// Thread-safe byte accumulator for the pipe handlers.
-private final class LockedData: @unchecked Sendable {
-    private let lock = NSLock()
-    private var storage = Data()
-    func append(_ data: Data) { lock.lock(); storage.append(data); lock.unlock() }
-    var data: Data { lock.lock(); defer { lock.unlock() }; return storage }
-}
-
-private final class LockedFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var flag = false
-    func set() { lock.lock(); flag = true; lock.unlock() }
-    var value: Bool { lock.lock(); defer { lock.unlock() }; return flag }
-}
-
-/// An empty folder under the user's caches where the claude CLI runs, so it finds no project files.
-private func isolatedWorkingDirectory() -> URL {
-    let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-    let folder = caches.appendingPathComponent("MeetingNotes/claude-run", isDirectory: true)
-    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    return folder
-}
+/// The original name, kept for callers that only use Claude Code.
+public typealias ClaudeCLIMinutesGenerator = AgentCLIMinutesGenerator

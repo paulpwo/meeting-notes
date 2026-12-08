@@ -27,7 +27,14 @@ Commands:
   models download|delete|use <engine>   Download, delete or activate "nemotron" or "parakeet".
   enroll <audio-file>             Create the owner's voice print from about 20 s of speech.
       --voiceprint-file <path>    Store the voice print here instead of the default location.
-  minutes <session-id>            Write minutes.md with the local claude CLI (sends the transcript to Anthropic).
+  minutes <session-id>            Write minutes.md with the engine chosen in the app's Settings > Minutes
+                                  (sends the transcript text to that engine's model provider).
+      --engine <name>             claude, pi, gentle-shell, opencode or api, for this run only.
+      --model <id>                Model for this run (an agent's model id, or the API model).
+      --effort <level>            Effort for this run (claude: low..max; pi: off..max; api: see Settings).
+      --api-url <url>             Custom API base URL for this run (with --engine api).
+      --api-format anthropic|openai   Custom API format for this run.
+                                  The API key comes from the Keychain (Settings), or MEETING_NOTES_API_KEY.
   help                            Show this text.
 
 Every command accepts:
@@ -238,12 +245,28 @@ func runEnroll(_ args: Arguments) async {
 
 func runMinutes(_ args: Arguments) async {
     guard let id = args.positional.first else { fail("minutes needs a session id") }
-    guard let cli = ClaudeCLIMinutesGenerator.locateCLI() else { fail("the claude CLI was not found; install Claude Code first") }
+    var settings = MinutesSettingsStore.shared.load()
+    if let raw = args.values["--engine"] {
+        guard let engine = MinutesEngine(rawValue: raw) else { fail("unknown engine \(raw); use claude, pi, gentle-shell, opencode or api") }
+        settings.engine = engine
+    }
+    if args.values["--model"] != nil || args.values["--effort"] != nil {
+        let saved = settings.choice(for: settings.engine)
+        settings.setChoice(MinutesModelChoice(model: args.values["--model"] ?? saved.model,
+                                              effort: args.values["--effort"] ?? saved.effort), for: settings.engine)
+    }
+    if let raw = args.values["--api-format"] {
+        guard let style = APIStyle(rawValue: raw) else { fail("unknown API format \(raw); use anthropic or openai") }
+        settings.apiStyle = style
+    }
+    if let url = args.values["--api-url"] { settings.apiBaseURL = url }
     let store = storeFrom(args)
     do {
         let session = try store.load(id: id)
         guard let transcript = store.transcript(for: session) else { fail("session \(id) has no transcript; run process first") }
-        let text = try await ClaudeCLIMinutesGenerator(cliURL: cli).minutes(for: transcript, session: session)
+        let envKey = ProcessInfo.processInfo.environment["MEETING_NOTES_API_KEY"].flatMap { $0.isEmpty ? nil : $0 }
+        let generator = try MinutesEngineFactory.generator(for: settings, apiKey: envKey)
+        let text = try await generator.minutes(for: transcript, session: session)
         let url = store.folder(for: session).appendingPathComponent(SessionFiles.minutes)
         try text.write(to: url, atomically: true, encoding: .utf8)
         print("minutes: \(url.path)")
@@ -273,7 +296,7 @@ do {
     case "enroll":
         await runEnroll(try Arguments(rest, valued: ["--store", "--voiceprint-file"], flagNames: []))
     case "minutes":
-        await runMinutes(try Arguments(rest, valued: ["--store"], flagNames: []))
+        await runMinutes(try Arguments(rest, valued: ["--store", "--engine", "--model", "--effort", "--api-url", "--api-format"], flagNames: []))
     default:
         fail("unknown command \(command)\n\n\(usage)")
     }

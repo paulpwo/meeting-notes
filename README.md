@@ -38,9 +38,12 @@ speakers, and lets you listen back with the transcript following the audio word 
 - **Synced player**: play, seek, 15 s skips and speed; the transcript scrolls with the audio and
   highlights the current turn and the word being spoken. Click any word to jump there.
 - **Minutes and decisions map** (optional): summary, decisions, tasks with owners and due dates, and an
-  interactive map linking topics → decisions → tasks → people. Written by your local
-  [Claude Code](https://claude.com/claude-code) only when you confirm; only the transcript text is sent,
-  never the audio.
+  interactive map linking topics → decisions → tasks → people. Written only when you confirm, by the AI
+  you choose: an agent you already have ([Claude Code](https://claude.com/claude-code), Pi, Gentle Shell
+  or OpenCode, run with no tools) or your own API key for Claude or GPT (any OpenAI-compatible server
+  too). Pick the model and the effort. Only the transcript text is sent, never the audio.
+- **Share by email**: send the minutes (text plus `minutes.md`) or the decisions map (a picture plus an
+  outline) through Mail.
 - **Made to be read**: deep dark mode, light mode, your choice of font and text size, Spanish and
   English interface.
 
@@ -73,8 +76,26 @@ speakers, and lets you listen back with the transcript following the audio word 
 5. In **Settings → Transcription model**, download a model (Nemotron is recommended for Spanish).
    macOS asks for **Microphone** and **System Audio Recording** permission the first time you record.
 
-Requirements: macOS 14.2 or later on Apple silicon. Minutes need the `claude` command line tool
-(Claude Code) installed and signed in; everything else works without it.
+Requirements: macOS 14.2 or later on Apple silicon. Minutes need one engine: Claude Code, Pi, Gentle
+Shell or OpenCode installed and signed in, or an API key for Claude (Anthropic) or GPT (OpenAI or a
+compatible server). Everything else works without them.
+
+### Minutes engines
+
+**Settings → Minutes** lists the engines and marks the installed ones.
+
+| Engine | How it runs | Model | Effort |
+|---|---|---|---|
+| Claude Code | `claude -p`, no tools, no hooks or MCP servers, no saved session | `sonnet`, `opus`, `haiku` or any id | `--effort` low … max |
+| Pi | `pi -p`, no tools, extensions, skills, context files or MCP | its `--list-models` | `--thinking` off … max |
+| Gentle Shell | Pi inside Gentle Shell's own home (`gentle-shell -- …`) | its `--list-models` | as Pi |
+| OpenCode | `opencode run` with an inline agent whose tools are all off | `opencode models` | the model variant (`#high`) |
+| API | one HTTPS request: Anthropic Messages or OpenAI Chat Completions | the provider's `/v1/models` | `output_config.effort` / `reasoning_effort` |
+
+The API key is stored in the macOS Keychain, never in a file. The URL must be HTTPS, except for a
+server on this Mac or the local network (Ollama, LM Studio). **Test** sends a one-line prompt to check
+the whole chain. Claude Desktop alone is not enough: its bundled command is private, so install
+Claude Code.
 
 ## Updates
 
@@ -88,7 +109,8 @@ where automatic checks can also be turned off. Powered by [Sparkle](https://spar
 
 Recording, echo removal, transcription and speaker identification run locally; no audio ever leaves
 the Mac. The speech models are downloaded once from Hugging Face. The only thing that can leave is the
-transcript text, and only when you press **Create minutes with AI** and confirm. The app never deletes a
+transcript text, and only when you press **Create minutes with AI** and confirm; it goes to the engine
+you chose (the confirmation names it). The app never deletes a
 recording: processing again only rewrites derived files.
 
 ## Build from source
@@ -115,7 +137,8 @@ swift run meeting-notes-cli record --seconds 30
 swift run meeting-notes-cli process <session-id> [--asr nemotron|parakeet]
 swift run meeting-notes-cli models [download|delete|use <engine>]
 swift run meeting-notes-cli enroll voice.wav
-swift run meeting-notes-cli minutes <session-id>
+swift run meeting-notes-cli minutes <session-id> [--engine claude|pi|gentle-shell|opencode|api] [--model <id>] [--effort <level>]
+MEETING_NOTES_API_KEY=... swift run meeting-notes-cli minutes <session-id> --engine api --api-format openai --api-url https://api.openai.com/v1 --model <id>
 ```
 
 Every command accepts `--store <dir>`. The app reads `MEETING_NOTES_SESSIONS_DIR` the same way, which

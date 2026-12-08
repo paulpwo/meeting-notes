@@ -35,6 +35,16 @@ enum SmokeTest {
         report["appLanguage"] = AppLanguage.current.rawValue
         report["selfChecks"] = selfChecks().map { ["name": $0.name, "ok": $0.ok] }
         report["inputDevices"] = CoreAudioDeviceCatalog().inputDevices().count
+        // Sharing by email attaches a picture of the decisions map; it must draw off screen.
+        let sample = MeetingInsights(topics: [.init(id: "t1", title: "Plan", summary: "Q1")],
+                                     decisions: [.init(id: "d1", text: "Ship it", topicID: "t1", madeBy: "Ana")],
+                                     tasks: [.init(id: "a1", text: "Send the report", owner: "Ana", decisionID: "d1")])
+        let png = MainActor.assumeIsolated { EmailShare.mapPNG(insights: sample, people: ["Ana"]) }
+        report["mapImageBytes"] = png?.count ?? 0
+        report["mapImageRendered"] = (png?.count ?? 0) > 5_000 && png?.prefix(4) == Data([0x89, 0x50, 0x4E, 0x47])
+        if let png, let path = ProcessInfo.processInfo.environment["MEETING_NOTES_SMOKE_MAP"] {
+            try? png.write(to: URL(fileURLWithPath: path))
+        }
         report["sessionStoreRoot"] = SessionStore.defaultRoot.path
         report["preferredLanguages"] = Locale.preferredLanguages
         let data = (try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data("{}".utf8)

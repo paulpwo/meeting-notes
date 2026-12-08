@@ -24,6 +24,7 @@ struct SessionDetailView: View {
     @State private var minutes: String?
     @State private var insights: MeetingInsights?
     @State private var confirmMinutes = false
+    @ObservedObject private var engines = MinutesEngineModel.shared
     @State private var followAudio = true
     @State private var renaming: String?
     @State private var newName = ""
@@ -80,7 +81,7 @@ struct SessionDetailView: View {
             Button(tr("Create minutes")) { model.generateMinutes(for: session) }
             Button(tr("Cancel"), role: .cancel) {}
         } message: {
-            Text(verbatim: tr("The text of this meeting's transcript will be sent to Claude (Anthropic) to write the summary, the decisions, the tasks and the decisions map. The audio is never sent. Nothing is sent if you cancel."))
+            Text(verbatim: trf("The text of this meeting's transcript will be sent to %@ to write the summary, the decisions, the tasks and the decisions map. The audio is never sent. Nothing is sent if you cancel.", engines.summary))
         }
     }
 
@@ -93,6 +94,13 @@ struct SessionDetailView: View {
     }
 
     private func displayName(_ label: String) -> String { session.speakerNames[label] ?? label }
+
+    private func share(_ kind: MinutesEmail.Kind) {
+        if let problem = EmailShare.compose(kind: kind, session: session, minutes: minutes, insights: insights,
+                                            people: (transcript?.speakers ?? []).map(displayName), store: model.store) {
+            model.errorMessage = problem
+        }
+    }
 
     private func askRename(_ label: String) {
         newName = session.speakerNames[label] ?? ""
@@ -204,6 +212,16 @@ struct SessionDetailView: View {
 
             Spacer()
             Menu {
+                Button(tr("Email the minutes")) { share(.minutes) }.disabled(minutes == nil)
+                Button(tr("Email the decisions map")) { share(.map) }.disabled(insights == nil)
+                Button(tr("Email the minutes and the map")) { share(.both) }.disabled(minutes == nil || insights == nil)
+            } label: {
+                Label(tr("Share"), systemImage: "envelope")
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .disabled(minutes == nil && insights == nil)
+            .help(tr("Share the minutes or the decisions map by email"))
+            Menu {
                 Button(tr("Show in Finder")) { model.reveal(session) }
                 Button(tr("Open transcript.md")) { model.openTranscriptFile(session) }
                     .disabled(!model.transcriptFileExists(session))
@@ -227,10 +245,9 @@ struct SessionDetailView: View {
                 }
             }
             .buttonStyle(AccentButtonStyle())
-            .disabled(model.claudeCLI == nil || transcript == nil || creating)
-            Text(verbatim: model.claudeCLI == nil
-                 ? tr("Minutes need the claude command line tool, which was not found on this Mac. Install Claude Code to enable them.")
-                 : tr("Writes a summary, decisions, tasks and a decisions map. Sends the transcript text to Claude (Anthropic), never the audio."))
+            .disabled(!engines.isReady || transcript == nil || creating)
+            Text(verbatim: engines.problem
+                 ?? trf("Writes a summary, decisions, tasks and a decisions map with %@. Sends the transcript text, never the audio.", engines.summary))
                 .font(.caption).foregroundStyle(.secondary)
                 .multilineTextAlignment(centered ? .center : .leading)
                 .fixedSize(horizontal: false, vertical: true)

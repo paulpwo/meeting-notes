@@ -392,7 +392,6 @@ final class AppModel: ObservableObject {
 
     // MARK: Minutes
 
-    var claudeCLI: URL? { ClaudeCLIMinutesGenerator.locateCLI() }
 
     /// Opens a fresh copy of the app and quits this one (after a language change). Quitting goes
     /// through the normal terminate path, which stops an active recording cleanly first.
@@ -407,12 +406,17 @@ final class AppModel: ObservableObject {
     }
 
     /// Writes minutes.md and insights.json (the decisions map) for a session. Only called after the
-    /// owner confirmed: it sends the transcript text to Anthropic through the local claude CLI.
+    /// owner confirmed: it sends the transcript text to the engine chosen in Settings > Minutes.
     func generateMinutes(for session: MeetingSession) {
-        guard let cli = claudeCLI, !generatingMinutes.contains(session.id),
-              let transcript = store.transcript(for: session) else { return }
+        guard !generatingMinutes.contains(session.id), let transcript = store.transcript(for: session) else { return }
+        let generator: any MinutesTextGenerating
+        do {
+            generator = try MinutesEngineFactory.generator(for: MinutesEngineModel.shared.settings, ownerLabel: ownerName)
+        } catch {
+            errorMessage = trf("Could not generate the minutes: %@", error.localizedDescription)
+            return
+        }
         generatingMinutes.insert(session.id)
-        let generator = ClaudeCLIMinutesGenerator(cliURL: cli, ownerLabel: ownerName)
         let url = store.folder(for: session).appendingPathComponent(SessionFiles.minutes)
         Task {
             do {
