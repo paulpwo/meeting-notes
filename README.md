@@ -93,7 +93,11 @@ compatible server). Everything else works without them.
 | API | one HTTPS request: Anthropic Messages or OpenAI Chat Completions | the provider's `/v1/models` | `output_config.effort` / `reasoning_effort` |
 
 The API key is stored in the macOS Keychain, never in a file. The URL must be HTTPS, except for a
-server on this Mac or the local network (Ollama, LM Studio). **Test** sends a one-line prompt to check
+server on this Mac (`localhost`, `127.0.0.1` or a `.local` name: Ollama, LM Studio). The key is never
+sent to another host: a redirect to a different host is refused. The confirmation before sending
+names the engine and, for the API, the host. OpenCode has no fully isolated mode: its tools are turned
+off and every permission denied, but its own plugins and MCP servers from your OpenCode config still
+start, and it keeps the session in its history. **Test** sends a one-line prompt to check
 the whole chain. Claude Desktop alone is not enough: its bundled command is private, so install
 Claude Code.
 

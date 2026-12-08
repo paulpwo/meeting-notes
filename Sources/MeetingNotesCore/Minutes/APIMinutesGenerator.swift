@@ -46,13 +46,19 @@ public struct APIMinutesGenerator: MinutesTextGenerating {
     public static func endpoint(base: String, path: String) throws -> URL {
         var trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
         while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        // Parsers disagree on backslashes, user info and escaped hosts ("http://evil.com\\@localhost"),
+        // so a base URL with any of them is refused instead of guessed.
+        let authority = trimmed.components(separatedBy: "://").dropFirst().first?.split(separator: "/", maxSplits: 1).first ?? ""
+        if trimmed.contains("\\") || trimmed.contains(where: \.isWhitespace) || authority.contains("@") || authority.contains("%") {
+            throw MeetingNotesError.processingFailed("the API URL is not valid: \(base)")
+        }
         guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased(),
               !host.isEmpty else {
             throw MeetingNotesError.processingFailed("the API URL is not valid: \(base)")
         }
         let local = host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" || host.hasSuffix(".local")
         guard scheme == "https" || (scheme == "http" && local) else {
-            throw MeetingNotesError.processingFailed("the API URL must start with https:// (http:// only for a server on this Mac or the local network)")
+            throw MeetingNotesError.processingFailed("the API URL must start with https:// (http:// only for a server on this Mac: localhost, 127.0.0.1 or a .local name)")
         }
         let last = url.lastPathComponent
         let versioned = last.range(of: "^v[0-9]+[a-z0-9]*$", options: .regularExpression) != nil
@@ -94,7 +100,8 @@ public struct APIMinutesGenerator: MinutesTextGenerating {
 
     private func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
         do {
-            return try await session.data(for: request)
+            // The key headers would follow a redirect to any host; only same-origin redirects pass.
+            return try await session.data(for: request, delegate: SameOriginRedirects())
         } catch {
             throw MeetingNotesError.processingFailed("could not reach the API: \(error.localizedDescription)")
         }
@@ -170,5 +177,17 @@ public struct APIMinutesGenerator: MinutesTextGenerating {
         }
         let ids = (object?["data"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
         return Array(Set(ids)).sorted()
+    }
+}
+
+/// Refuses redirects to another scheme, host or port, so the API key never reaches a host the owner
+/// did not type. A refused redirect ends the request with the redirect response itself.
+final class SameOriginRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        guard let from = task.originalRequest?.url, let to = request.url,
+              from.scheme?.lowercased() == to.scheme?.lowercased(),
+              from.host?.lowercased() == to.host?.lowercased(), from.port == to.port else { return nil }
+        return request
     }
 }

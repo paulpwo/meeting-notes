@@ -45,6 +45,12 @@ enum EmailShare {
         let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("MeetingNotes/Share", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Mail reads the picture when the email is composed; pictures from earlier shares go after a day.
+        let old = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for file in old {
+            let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            if date < Date().addingTimeInterval(-86_400) { try? FileManager.default.removeItem(at: file) }
+        }
         let url = folder.appendingPathComponent("\(name)-\(tr("decisions-map")).png")
         do { try png.write(to: url, options: .atomic) } catch { return nil }
         return url

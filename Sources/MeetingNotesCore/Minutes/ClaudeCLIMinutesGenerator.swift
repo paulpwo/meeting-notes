@@ -189,7 +189,20 @@ public struct AgentCLIMinutesGenerator: MinutesTextGenerating {
         }
     }
 
+    /// Model ids are free text typed by the owner: one that looks like a flag, holds spaces or (for
+    /// OpenCode) a variant marker would change the command line, so it is refused. The effort must be
+    /// one the agent knows.
+    public static func validate(model: String?, effort: String?, agent: MinutesEngine) throws {
+        if let model, model.hasPrefix("-") || model.contains(where: \.isWhitespace) || model.contains("#") {
+            throw MeetingNotesError.processingFailed("the model id \(model) is not valid")
+        }
+        if let effort, !agent.effortLevels().contains(effort) {
+            throw MeetingNotesError.processingFailed("unknown effort \(effort); use one of \(agent.effortLevels().joined(separator: ", "))")
+        }
+    }
+
     public func complete(prompt: String) async throws -> String {
+        try Self.validate(model: model, effort: effort, agent: agent)
         guard FileManager.default.isExecutableFile(atPath: cliURL.path) else {
             throw MeetingNotesError.notFound("\(sourceLabel) was not found at \(cliURL.path)")
         }

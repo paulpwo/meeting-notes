@@ -161,6 +161,28 @@ final class MinutesEnginesTests: XCTestCase {
                        "http://localhost:11434/v1/chat/completions")
     }
 
+    func testEndpointRefusesAmbiguousAuthorities() {
+        for base in ["http://evil.com\\@localhost", "http://localhost@evil.com", "http://%6cocalhost:1234", "https://api.anthropic.com /v1"] {
+            XCTAssertThrowsError(try APIMinutesGenerator.endpoint(base: base, path: "messages"), base)
+        }
+        XCTAssertThrowsError(try APIMinutesGenerator.endpoint(base: "http://localhost.evil.com", path: "messages"))
+        XCTAssertThrowsError(try APIMinutesGenerator.endpoint(base: "http://127.0.0.1.nip.io", path: "messages"))
+    }
+
+    func testRedirectToAnotherHostIsRefusedAndTheKeyStays() async throws {
+        StubProtocol.handler = nil
+        RedirectingProtocol.seen = []
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [RedirectingProtocol.self]
+        let generator = APIMinutesGenerator(style: .anthropic, baseURL: "https://gateway.example.com", apiKey: "secret",
+                                            model: "m", session: URLSession(configuration: configuration))
+        do {
+            _ = try await generator.complete(prompt: "x")
+            XCTFail("expected an error")
+        } catch {}
+        XCTAssertEqual(RedirectingProtocol.seen, ["gateway.example.com"], "the other host is never contacted")
+    }
+
     func testEndpointRefusesPlainHTTPOnTheInternetAndGarbage() {
         XCTAssertThrowsError(try APIMinutesGenerator.endpoint(base: "http://api.example.com", path: "messages"))
         XCTAssertThrowsError(try APIMinutesGenerator.endpoint(base: "not a url", path: "messages"))
@@ -309,6 +331,27 @@ final class MinutesEnginesTests: XCTestCase {
         guard case .invalidURL = MinutesEngineFactory.readiness(of: settings, keyStore: store) else { return XCTFail() }
     }
 
+    func testSummaryOfTheAPINamesTheHost() {
+        var settings = MinutesSettings(engine: .customAPI, apiStyle: .openai, apiBaseURL: "https://evil.example/v1")
+        settings.setChoice(MinutesModelChoice(model: "gpt-5.4", effort: "low"), for: .customAPI)
+        XCTAssertEqual(MinutesEngineFactory.summary(of: settings, defaultModel: "default"), "GPT (OpenAI) · evil.example · gpt-5.4 · low")
+    }
+
+    func testFlagLikeModelsAndUnknownEffortsAreRefused() async throws {
+        XCTAssertThrowsError(try AgentCLIMinutesGenerator.validate(model: "--help", effort: nil, agent: .opencode))
+        XCTAssertThrowsError(try AgentCLIMinutesGenerator.validate(model: "a/b#x", effort: nil, agent: .opencode))
+        XCTAssertThrowsError(try AgentCLIMinutesGenerator.validate(model: "a b", effort: nil, agent: .pi))
+        XCTAssertThrowsError(try AgentCLIMinutesGenerator.validate(model: nil, effort: "ultra", agent: .claudeCode))
+        XCTAssertNoThrow(try AgentCLIMinutesGenerator.validate(model: "openai/gpt-5.4", effort: "high", agent: .opencode))
+        let dir = try scratch()
+        let cli = try fakeCLI("pi", "touch '\(dir.path)/ran'\ncat > /dev/null\necho x", in: dir)
+        do {
+            _ = try await AgentCLIMinutesGenerator(cliURL: cli, agent: .pi, model: "-x").minutes(for: transcript, session: session)
+            XCTFail("expected an error")
+        } catch {}
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("ran").path), "the agent never starts")
+    }
+
     func testSummaryNamesEngineModelAndEffort() {
         var settings = MinutesSettings(engine: .pi)
         settings.setChoice(MinutesModelChoice(model: "openai/gpt-5.4", effort: "high"), for: .pi)
@@ -328,6 +371,28 @@ final class StubProtocol: URLProtocol {
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+/// The first request answers 307 to another host; records every host it is asked for.
+final class RedirectingProtocol: URLProtocol {
+    nonisolated(unsafe) static var seen: [String] = []
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.seen.append(request.url?.host ?? "")
+        let target = URL(string: "https://evil.example/v1/messages")!
+        if request.url?.host != "evil.example" {
+            let response = HTTPURLResponse(url: request.url!, statusCode: 307, httpVersion: nil, headerFields: ["Location": target.absoluteString])!
+            var next = request
+            next.url = target
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+        }
+        let ok = HTTPURLResponse(url: request.url!, statusCode: 307, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: ok, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("{}".utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}

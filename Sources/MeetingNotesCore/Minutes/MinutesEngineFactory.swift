@@ -41,6 +41,9 @@ public enum MinutesEngineFactory {
             guard let key = apiKey ?? keyStore.read() else {
                 throw MeetingNotesError.processingFailed("add the API key in Settings first")
             }
+            if let effort = choice.effort, !settings.apiStyle.effortLevels.contains(effort) {
+                throw MeetingNotesError.processingFailed("unknown effort \(effort); use one of \(settings.apiStyle.effortLevels.joined(separator: ", "))")
+            }
             return APIMinutesGenerator(style: settings.apiStyle, baseURL: settings.apiBaseURL, apiKey: key,
                                        model: model, effort: choice.effort, timeout: timeout ?? 900, ownerLabel: ownerLabel)
         }
@@ -49,6 +52,7 @@ public enum MinutesEngineFactory {
         }
         // OpenCode's effort is a model variant, so without a model it has nothing to attach to.
         let effort = engine == .opencode && choice.model == nil ? nil : choice.effort
+        try AgentCLIMinutesGenerator.validate(model: choice.model, effort: effort, agent: engine)
         return AgentCLIMinutesGenerator(cliURL: url, agent: engine, model: choice.model, effort: effort,
                                         timeout: timeout ?? 600, ownerLabel: ownerLabel)
     }
@@ -56,8 +60,12 @@ public enum MinutesEngineFactory {
     /// Engine, model and effort in one line ("Pi · anthropic/claude-sonnet-5-5 · high").
     public static func summary(of settings: MinutesSettings, defaultModel: String) -> String {
         let choice = settings.choice(for: settings.engine)
-        var parts = [settings.engine == .customAPI ? settings.apiStyle.displayName : settings.engine.displayName,
-                     choice.model ?? defaultModel]
+        var parts = [settings.engine == .customAPI ? settings.apiStyle.displayName : settings.engine.displayName]
+        // For the custom API the destination host is what the owner must see before sending.
+        if settings.engine == .customAPI {
+            parts.append((try? APIMinutesGenerator.endpoint(base: settings.apiBaseURL, path: "models"))?.host ?? settings.apiBaseURL)
+        }
+        parts.append(choice.model ?? defaultModel)
         if let effort = choice.effort, !(settings.engine == .opencode && choice.model == nil) { parts.append(effort) }
         return parts.joined(separator: " · ")
     }
