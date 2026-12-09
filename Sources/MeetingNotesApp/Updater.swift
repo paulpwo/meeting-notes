@@ -16,6 +16,7 @@ final class AppUpdater: ObservableObject {
     static let shared = AppUpdater()
 
     private let controller: SPUStandardUpdaterController
+    private let probe = LaunchProbe()
     private var observation: AnyCancellable?
 
     @Published private(set) var canCheck = false
@@ -28,19 +29,31 @@ final class AppUpdater: ObservableObject {
 
     private init() {
         isAvailable = Bundle.main.bundleURL.pathExtension == "app"
-        controller = SPUStandardUpdaterController(startingUpdater: isAvailable, updaterDelegate: nil, userDriverDelegate: nil)
+        controller = SPUStandardUpdaterController(startingUpdater: isAvailable, updaterDelegate: probe, userDriverDelegate: nil)
         automaticChecks = controller.updater.automaticallyChecksForUpdates
         observation = controller.updater.publisher(for: \.canCheckForUpdates)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] value in self?.canCheck = value }
-        // Sparkle's own schedule skips a launch that comes soon after the last check, so a new
-        // version would only show up hours later. Check once at every launch too; the prompt only
-        // appears when there is something newer.
+        // Sparkle shows an update it finds on its own only in the first 3 seconds after launch or
+        // when the app becomes active again, so a found update often stayed hidden while the
+        // owner used the app. At every launch the app asks quietly (skipped versions stay
+        // skipped) and, when there is a newer version, opens the same prompt as the menu item.
         if isAvailable {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            probe.onFound = { [weak self] in self?.showFoundUpdate() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 guard let self, self.automaticChecks, self.controller.updater.canCheckForUpdates else { return }
-                self.controller.updater.checkForUpdatesInBackground()
+                self.probe.isProbing = true
+                self.controller.updater.checkForUpdateInformation()
             }
+        }
+    }
+
+    /// Opens the update prompt once the quiet launch check has finished.
+    private func showFoundUpdate(attempt: Int = 0) {
+        if controller.updater.canCheckForUpdates {
+            controller.checkForUpdates(nil)
+        } else if attempt < 20 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.showFoundUpdate(attempt: attempt + 1) }
         }
     }
 
@@ -51,6 +64,23 @@ final class AppUpdater: ObservableObject {
     static var currentVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
     }
+}
+
+/// Learns whether the quiet launch check found a newer version.
+private final class LaunchProbe: NSObject, SPUUpdaterDelegate {
+    var isProbing = false
+    var onFound: (@MainActor () -> Void)?
+
+    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        guard isProbing else { return }
+        isProbing = false
+        let found = onFound
+        DispatchQueue.main.async { MainActor.assumeIsolated { found?() } }
+    }
+
+    func updaterDidNotFindUpdate(_ updater: SPUUpdater) { isProbing = false }
+
+    func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) { isProbing = false }
 }
 
 /// "Buscar actualizaciones…" for the app menu.

@@ -4,7 +4,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP="$ROOT/build/MeetingNotes.app"
+# APP_OUTPUT builds somewhere else (a test copy) without replacing build/MeetingNotes.app.
+APP="${APP_OUTPUT:-$ROOT/build/MeetingNotes.app}"
 
 swift build --package-path "$ROOT" -c release --product MeetingNotes
 BIN_DIR="$(swift build --package-path "$ROOT" -c release --show-bin-path)"
