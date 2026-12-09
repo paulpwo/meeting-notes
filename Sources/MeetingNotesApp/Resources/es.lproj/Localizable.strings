@@ -227,3 +227,13 @@
 "Share" = "Compartir";
 "Share the minutes or the decisions map by email" = "Compartir la minuta o el mapa de decisiones por correo";
 "Writes a summary, decisions, tasks and a decisions map with %@. Sends the transcript text, never the audio." = "Escribe un resumen, decisiones, tareas y un mapa de decisiones con %@. Envía el texto de la transcripción, nunca el audio.";
+"Edit names" = "Editar nombres";
+"Give each speaker the name you want; the minutes and the map change too" = "Ponle a cada persona el nombre que quieras; la minuta y el mapa también cambian";
+"Speaker names" = "Nombres de los participantes";
+"Could not save the new names: %@" = "No se pudieron guardar los nombres nuevos: %@";
+"Export the minutes to Word..." = "Exportar la minuta a Word...";
+"Share the minutes or the decisions map by email, or export the minutes to Word" = "Compartir la minuta o el mapa de decisiones por correo, o exportar la minuta a Word";
+"Could not save the Word document: %@" = "No se pudo guardar el documento de Word: %@";
+"Wait until the minutes or the processing finish, then change the names." = "Espera a que terminen la minuta o el procesamiento y luego cambia los nombres.";
+"Two people cannot both be called %@." = "Dos personas no pueden llamarse %@.";
+"Write the name of each person. The transcript, the minutes and the decisions map change too. Leave a field empty to keep the original label. Read the minutes once after a change." = "Escribe el nombre de cada persona. También cambian la transcripción, la minuta y el mapa de decisiones. Deja un campo vacío para conservar la etiqueta original. Revisa la minuta después de un cambio.";

@@ -34,7 +34,8 @@ speakers, and lets you listen back with the transcript following the audio word 
   Settings.
 - **Who said what**: speaker diarization on both channels, echo removal, and an optional **voice print**
   so only your voice is labelled with your name and other people in the room are labelled apart.
-  Rename any speaker with a click.
+  Name the speakers ("Persona 1" → "Ana") with a click or all at once with **Edit names**; the
+  transcript, the minutes and the decisions map take the new names.
 - **Synced player**: play, seek, 15 s skips and speed; the transcript scrolls with the audio and
   highlights the current turn and the word being spoken. Click any word to jump there.
 - **Minutes and decisions map** (optional): summary, decisions, tasks with owners and due dates, and an
@@ -44,6 +45,8 @@ speakers, and lets you listen back with the transcript following the audio word 
   too). Pick the model and the effort. Only the transcript text is sent, never the audio.
 - **Share by email**: send the minutes (text plus `minutes.md`) or the decisions map (a picture plus an
   outline) through Mail.
+- **Export to Word**: save the minutes as a `.docx` that keeps the headings, lists, tables, bold
+  and links, as the Minutes tab shows them.
 - **Made to be read**: deep dark mode, light mode, your choice of font and text size, Spanish and
   English interface.
 

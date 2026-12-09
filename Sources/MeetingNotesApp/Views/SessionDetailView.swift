@@ -9,6 +9,7 @@
 import AppKit
 import MeetingNotesCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 private enum DetailTab: Hashable { case transcript, minutes, map }
 
@@ -28,6 +29,7 @@ struct SessionDetailView: View {
     @State private var followAudio = true
     @State private var renaming: String?
     @State private var newName = ""
+    @State private var editingNames = false
     @FocusState private var titleFocused: Bool
 
     var body: some View {
@@ -77,6 +79,13 @@ struct SessionDetailView: View {
         } message: {
             Text(verbatim: tr("Leave it empty to restore the original label."))
         }
+        .sheet(isPresented: $editingNames) {
+            if let transcript {
+                SpeakerNamesSheet(speakers: transcript.speakers, names: session.speakerNames) { names in
+                    model.renameSpeakers(names, in: session)
+                }
+            }
+        }
         .confirmationDialog(tr("Create the minutes with AI?"), isPresented: $confirmMinutes) {
             Button(tr("Create minutes")) { model.generateMinutes(for: session) }
             Button(tr("Cancel"), role: .cancel) {}
@@ -99,6 +108,22 @@ struct SessionDetailView: View {
         if let problem = EmailShare.compose(kind: kind, session: session, minutes: minutes, insights: insights,
                                             people: (transcript?.speakers ?? []).map(displayName), store: model.store) {
             model.errorMessage = problem
+        }
+    }
+
+    /// Saves the minutes as a Word document where the owner chooses.
+    private func exportWord() {
+        guard let minutes else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "docx") ?? .data]
+        panel.nameFieldStringValue = MinutesDocx.fileName(title: session.displayTitle)
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try MinutesDocx.document(markdown: minutes).write(to: url, options: .atomic)
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } catch {
+            model.errorMessage = trf("Could not save the Word document: %@", error.localizedDescription)
         }
     }
 
@@ -191,6 +216,14 @@ struct SessionDetailView: View {
                     .buttonStyle(.plain)
                     .help(tr("Click to rename this speaker"))
                 }
+                Button { editingNames = true } label: {
+                    Label(tr("Edit names"), systemImage: "pencil")
+                        .font(.callout)
+                        .padding(.horizontal, 10).padding(.vertical, 3)
+                        .background(Color.secondary.opacity(0.10), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .help(tr("Give each speaker the name you want; the minutes and the map change too"))
             }
         }
     }
@@ -215,12 +248,14 @@ struct SessionDetailView: View {
                 Button(tr("Email the minutes")) { share(.minutes) }.disabled(minutes == nil)
                 Button(tr("Email the decisions map")) { share(.map) }.disabled(insights == nil)
                 Button(tr("Email the minutes and the map")) { share(.both) }.disabled(minutes == nil || insights == nil)
+                Divider()
+                Button(tr("Export the minutes to Word...")) { exportWord() }.disabled(minutes == nil)
             } label: {
                 Label(tr("Share"), systemImage: "envelope")
             }
             .menuStyle(.borderlessButton).fixedSize()
             .disabled(minutes == nil && insights == nil)
-            .help(tr("Share the minutes or the decisions map by email"))
+            .help(tr("Share the minutes or the decisions map by email, or export the minutes to Word"))
             Menu {
                 Button(tr("Show in Finder")) { model.reveal(session) }
                 Button(tr("Open transcript.md")) { model.openTranscriptFile(session) }

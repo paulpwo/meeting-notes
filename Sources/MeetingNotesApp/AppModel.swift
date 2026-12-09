@@ -361,23 +361,26 @@ final class AppModel: ObservableObject {
         persist(current)
     }
 
-    /// Renames a speaker label ("Persona 1" -> "Santi") and rewrites transcript.md with the new names.
-    /// An empty name restores the original label.
+    /// Renames a speaker label ("Persona 1" -> "Santi"). An empty name restores the original label.
     func renameSpeaker(_ label: String, to name: String, in session: MeetingSession) {
-        guard var current = self.session(id: session.id) else { return }
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty || trimmed == label {
-            current.speakerNames[label] = nil
-        } else {
-            current.speakerNames[label] = trimmed
+        renameSpeakers([label: name], in: session)
+    }
+
+    /// Names several speakers at once (by label) and changes the names in transcript.md, the
+    /// minutes and the decisions map too. An empty name restores the original label.
+    func renameSpeakers(_ names: [String: String], in session: MeetingSession) {
+        guard let current = self.session(id: session.id) else { return }
+        // A minutes or processing run that ends later would write the old names back.
+        if generatingMinutes.contains(session.id) || stages[session.id] != nil {
+            errorMessage = tr("Wait until the minutes or the processing finish, then change the names.")
+            return
         }
-        persist(current)
-        if let transcript = store.transcript(for: current) {
-            let markdown = MarkdownExporter.transcriptMarkdown(transcript, session: current)
-            let url = store.folder(for: current).appendingPathComponent(SessionFiles.transcriptMarkdown)
-            do { try markdown.write(to: url, atomically: true, encoding: .utf8) }
-            catch { errorMessage = trf("Could not rewrite transcript.md: %@", error.localizedDescription) }
+        do {
+            try store.renameSpeakers(names, in: current)
+        } catch {
+            errorMessage = trf("Could not save the new names: %@", error.localizedDescription)
         }
+        refreshSessions()
         contentRevision += 1
     }
 

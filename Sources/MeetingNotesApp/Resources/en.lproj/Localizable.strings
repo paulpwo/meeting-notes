@@ -227,3 +227,13 @@
 "Share" = "Share";
 "Share the minutes or the decisions map by email" = "Share the minutes or the decisions map by email";
 "Writes a summary, decisions, tasks and a decisions map with %@. Sends the transcript text, never the audio." = "Writes a summary, decisions, tasks and a decisions map with %@. Sends the transcript text, never the audio.";
+"Edit names" = "Edit names";
+"Give each speaker the name you want; the minutes and the map change too" = "Give each speaker the name you want; the minutes and the map change too";
+"Speaker names" = "Speaker names";
+"Could not save the new names: %@" = "Could not save the new names: %@";
+"Export the minutes to Word..." = "Export the minutes to Word...";
+"Share the minutes or the decisions map by email, or export the minutes to Word" = "Share the minutes or the decisions map by email, or export the minutes to Word";
+"Could not save the Word document: %@" = "Could not save the Word document: %@";
+"Wait until the minutes or the processing finish, then change the names." = "Wait until the minutes or the processing finish, then change the names.";
+"Two people cannot both be called %@." = "Two people cannot both be called %@.";
+"Write the name of each person. The transcript, the minutes and the decisions map change too. Leave a field empty to keep the original label. Read the minutes once after a change." = "Write the name of each person. The transcript, the minutes and the decisions map change too. Leave a field empty to keep the original label. Read the minutes once after a change.";
