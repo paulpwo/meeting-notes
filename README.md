@@ -106,7 +106,7 @@ Claude Code.
 
 ## Updates
 
-The app updates itself. At launch (at most every six hours) it checks the latest GitHub release and,
+The app updates itself. At every launch (and every hour while it stays open) it checks the latest GitHub release and,
 when there is a newer version, shows its notes with **Install**, **Skip this version** and **Remind me
 later**. Updates are verified with an EdDSA signature before they are installed, then the app
 relaunches. Check by hand from the app menu (**Buscar actualizaciones…**) or **Settings → Updates**,

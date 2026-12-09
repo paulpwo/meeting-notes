@@ -46,11 +46,14 @@ for bundle in "$BIN_DIR"/*.bundle; do
     cp -R "$bundle" "$APP/Contents/Resources/"
 done
 
-# Release builds pass the tag ("v1.2.3" or "1.2.3") as APP_VERSION.
-if [[ -n "${APP_VERSION:-}" ]]; then
-    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${APP_VERSION#v}" "$APP/Contents/Info.plist"
-    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER:-1}" "$APP/Contents/Info.plist"
-fi
+# Release builds pass the tag ("v1.2.3" or "1.2.3") as APP_VERSION. A local build takes the newest
+# tag of the checkout. The build number is the commit count, as in the release pipeline, so the
+# updater compares a local build with the releases correctly: it never offers the version this
+# build already is, and it still offers newer ones.
+APP_VERSION="${APP_VERSION:-$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null || echo 0.1.0)}"
+BUILD_NUMBER="${BUILD_NUMBER:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)}"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${APP_VERSION#v}" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
 
 # Sign with a stable identity when one exists: macOS keeps the microphone and system-audio
 # permissions only while the signature's identity stays the same, so an ad-hoc signature ("-")

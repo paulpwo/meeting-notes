@@ -1,6 +1,6 @@
 // Updater.swift
 //
-// In-app updates with Sparkle, like NatiDB: at launch (at most every few hours, switchable in
+// In-app updates with Sparkle, like NatiDB: at every launch and then every hour (switchable in
 // Settings) the app reads the appcast the release pipeline publishes next to every GitHub release
 // (releases/latest/download/appcast.xml). When a newer version exists, Sparkle shows its prompt
 // with the release notes and Install / Skip this version / Remind me later; it downloads the zip,
@@ -33,6 +33,15 @@ final class AppUpdater: ObservableObject {
         observation = controller.updater.publisher(for: \.canCheckForUpdates)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] value in self?.canCheck = value }
+        // Sparkle's own schedule skips a launch that comes soon after the last check, so a new
+        // version would only show up hours later. Check once at every launch too; the prompt only
+        // appears when there is something newer.
+        if isAvailable {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let self, self.automaticChecks, self.controller.updater.canCheckForUpdates else { return }
+                self.controller.updater.checkForUpdatesInBackground()
+            }
+        }
     }
 
     func checkForUpdates() { controller.checkForUpdates(nil) }

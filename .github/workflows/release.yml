@@ -28,7 +28,6 @@ jobs:
   release:
     runs-on: macos-26
     env:
-      BUILD_NUMBER: ${{ github.run_number }}
       DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
       DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
       NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
@@ -38,6 +37,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      # The build number is the commit count, so a local build of the same commit (scripts/build-app.sh)
+      # gets the same number and Sparkle never offers a version the Mac already has. It only grows.
+      - name: Build number
+        run: echo "BUILD_NUMBER=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
 
       - name: Version
         run: |
