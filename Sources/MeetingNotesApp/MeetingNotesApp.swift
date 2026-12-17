@@ -2,7 +2,8 @@
 //
 // Entry point. A custom @main so the app can answer "--smoke-test" (one JSON line, no UI, no
 // permission prompt) before SwiftUI starts; every other launch starts the SwiftUI app: a menu
-// bar item, the main window and the settings window, all sharing one AppModel.
+// bar item, the main window, the getting-started guide and the settings window, all sharing one
+// AppModel.
 
 import MeetingNotesCore
 import SwiftUI
@@ -59,7 +60,18 @@ struct MeetingNotesApp: App {
         .defaultSize(width: 1100, height: 780)
         .commands {
             CommandGroup(after: .appInfo) { CheckForUpdatesCommand(updater: updater) }
+            // "Guía de inicio…" right above Settings (S28).
+            CommandGroup(before: .appSettings) { OnboardingCommand() }
         }
+
+        // The getting-started guide: opens by itself on the first launch and from the app menu.
+        Window(tr("Getting started"), id: OnboardingWindow.id) {
+            OnboardingView(model: model)
+                .environment(\.locale, model.appLanguage.locale)
+                .id(model.appLanguage)
+        }
+        .defaultSize(width: 1200, height: 820)
+        .commandsRemoved()
 
         Settings {
             SettingsView(model: model)

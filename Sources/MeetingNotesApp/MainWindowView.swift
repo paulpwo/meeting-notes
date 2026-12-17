@@ -77,6 +77,7 @@ struct MainWindowView: View {
         .environment(\.readingStyle, ReadingStyle(font: readingFont, size: readingSize))
         // Fills the screen the first time, then opens where and as big as the owner left it (S29).
         .background(WindowConfigurator(placement: .remembered(key: WindowFrameKeys.main, firstTime: .fillScreen)))
+        .opensGuideOnFirstLaunch()
         .alert(tr("Something went wrong"), isPresented: Binding(
             get: { model.errorMessage != nil && !model.isRecording },
             set: { if !$0 { model.errorMessage = nil } })) {

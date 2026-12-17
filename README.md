@@ -75,9 +75,13 @@ speakers, and lets you listen back with the transcript following the audio word 
    xattr -dr com.apple.quarantine /Applications/MeetingNotes.app
    ```
 
-4. Open the app. It lives in the menu bar (waveform icon): press the big button to record.
-5. In **Settings → Transcription model**, download a model (Nemotron is recommended for Spanish).
-   macOS asks for **Microphone** and **System Audio Recording** permission the first time you record.
+4. Open the app. The first time, a **getting-started guide** fills the screen and walks you through
+   recording, the microphone, your name and voice print, downloading a transcription model (Nemotron
+   is recommended for Spanish), the AI for the minutes, the options and what to do after recording.
+   Open it again any time from **Meeting Notes → Getting started guide…**, right above Settings.
+5. The app lives in the menu bar (waveform icon): press the big button to record. Every model and
+   option of the guide is also in **Settings**. macOS asks for **Microphone** and **System Audio
+   Recording** permission the first time you record.
 
 Requirements: macOS 14.2 or later on Apple silicon. Minutes need one engine: Claude Code, Pi, Gentle
 Shell or OpenCode installed and signed in, or an API key for Claude (Anthropic) or GPT (OpenAI or a

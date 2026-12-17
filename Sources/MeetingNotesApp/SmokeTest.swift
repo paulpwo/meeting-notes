@@ -113,6 +113,18 @@ enum SmokeTest {
         let small = CGRect(x: 0, y: 0, width: 1280, height: 700)
         let capped = WindowFrameRules.centered(SettingsWindowSize.size, in: small)
         checks.append(("Settings never opens taller than the screen", capped.height == 700 && capped.minY >= small.minY))
+        let suite = "MeetingNotes.smoke." + UUID().uuidString
+        if let defaults = UserDefaults(suiteName: suite) {
+            let first = OnboardingState.shouldShowAtLaunch(defaults)
+            OnboardingState.markCompleted(defaults)
+            checks.append(("the guide opens on the first launch and not after it was seen", first && !OnboardingState.shouldShowAtLaunch(defaults)))
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let steps = OnboardingStep.allCases
+        checks.append(("the guide starts with the welcome and ends with the checklist", steps.first == .welcome && steps.last == .done && steps.count == 8))
+        let spanish = AppResources.bundle.path(forResource: "es", ofType: "lproj").flatMap(Bundle.init(path:))
+        let missing = steps.flatMap(\.textKeys).filter { spanish?.localizedString(forKey: $0, value: "<missing>", table: nil) == "<missing>" }
+        checks.append(("every guide step has Spanish text", spanish != nil && missing.isEmpty))
         return checks
     }
 

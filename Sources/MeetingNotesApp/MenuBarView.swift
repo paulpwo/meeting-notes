@@ -191,6 +191,8 @@ struct MenuBarView: View {
         .padding(16)
         .frame(width: 360)
         .onAppear { model.refreshDevices() }
+        // In case the main window did not open at launch, the guide opens with the panel instead.
+        .opensGuideOnFirstLaunch()
         // A MenuBarExtra panel never reports onDisappear; closing the panel resigns its window's key
         // status, which ends a running microphone test so the microphone is not left on.
         .background(PanelKeyObserver(
