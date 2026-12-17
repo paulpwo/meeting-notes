@@ -105,8 +105,9 @@ private struct OpensGuideOnFirstLaunch: ViewModifier {
         content.onAppear {
             guard !OnboardingState.openedThisLaunch, OnboardingState.shouldShowAtLaunch() else { return }
             OnboardingState.openedThisLaunch = true
-            // After the main window has placed itself, so the guide ends up in front of it.
-            DispatchQueue.main.async {
+            // A moment after launch: opening a window while SwiftUI is still launching made it open
+            // every Window scene (main window and Settings too), not only the guide.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 openWindow(id: OnboardingWindow.id)
                 NSApp.activate(ignoringOtherApps: true)
             }
