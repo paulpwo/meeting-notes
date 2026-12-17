@@ -93,7 +93,27 @@ enum SmokeTest {
                        AppLanguage.current != .es || generated.displayTitle.hasPrefix("Reunión del ")))
         checks.append(("a typed title is kept", typed.displayTitle == "Meeting with Ana"))
         checks.append(("clock never traps on odd times", clockString(.nan) == "00:00" && clockString(.infinity) == "00:00" && clockString(1e30) == "24:00:00"))
+        checks.append(contentsOf: windowAndGuideChecks())
         return checks.map { (name: $0.0, ok: $0.1) }
+    }
+
+    /// Window frames (S27, S29) and the getting-started guide (S28).
+    private static func windowAndGuideChecks() -> [(String, Bool)] {
+        var checks: [(String, Bool)] = []
+        let screen = CGRect(x: 0, y: 25, width: 1512, height: 919)
+        let saved = CGRect(x: 120, y: 140, width: 900, height: 700)
+        checks.append(("no saved window frame fills the screen", WindowFrameRules.frame(saved: nil, screens: [screen], fallback: screen) == screen))
+        checks.append(("a saved window frame on a screen is used", WindowFrameRules.frame(saved: saved, screens: [screen], fallback: screen) == saved))
+        let gone = CGRect(x: 1600, y: 140, width: 900, height: 700)
+        checks.append(("a window left on a disconnected screen fills the screen again", WindowFrameRules.frame(saved: gone, screens: [screen], fallback: screen) == screen))
+        checks.append(("a saved window frame survives storage", WindowFrameRules.decode(WindowFrameRules.encode(saved)) == saved))
+        checks.append(("an unreadable saved frame is ignored", WindowFrameRules.decode("hola") == nil && WindowFrameRules.decode(nil) == nil))
+        let settings = WindowFrameRules.centered(SettingsWindowSize.size, in: screen)
+        checks.append(("Settings opens wider and taller than before, centered", settings.width == 780 && settings.height == 900 && abs(settings.midX - screen.midX) <= 1))
+        let small = CGRect(x: 0, y: 0, width: 1280, height: 700)
+        let capped = WindowFrameRules.centered(SettingsWindowSize.size, in: small)
+        checks.append(("Settings never opens taller than the screen", capped.height == 700 && capped.minY >= small.minY))
+        return checks
     }
 
     /// Looks where the generated accessor looks inside an .app: Contents/Resources, then next to the binary.

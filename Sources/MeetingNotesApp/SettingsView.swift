@@ -1,120 +1,76 @@
 // SettingsView.swift
 //
 // Settings window, grouped: app language (Spanish by default; a change asks for a restart so the
-// system menus follow), the owner's name (used as the speaker label for the owner), the
-// microphone, and the voice print (record, status, remove). The voice print is recorded from the
-// selected microphone only and never touches the meetings store.
+// system menus follow), appearance, the transcription model, the minutes engine, updates, the
+// owner's name (used as the speaker label for the owner), the microphone, and the voice print
+// (record, status, remove). The voice print is recorded from the selected microphone only and never
+// touches the meetings store.
+//
+// Each group is its own Section view so the getting-started guide shows the very same controls.
+// The window opens larger than its content needs, can be resized and remembers its frame (S27).
 
 import MeetingNotesCore
 import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel
-    @State private var confirmRemove = false
-    @AppStorage(ReadingStyle.fontKey) private var readingFont = ReadingStyle.defaultFont
-    @AppStorage(ReadingStyle.sizeKey) private var readingSize = ReadingStyle.defaultSize
-    private let families = ReadingStyle.installedFamilies
-
-    /// Spanish on purpose: the owner reads it aloud, and the voice print is made from Spanish speech.
-    private let passage = tr("voice print passage")
 
     var body: some View {
         // Same ink background as the main window instead of the system grey form.
         Form {
-            Section {
-                Picker(tr("App language"), selection: $model.appLanguage) {
-                    ForEach(AppLanguage.allCases) { language in
-                        Text(verbatim: language.displayName).tag(language)
-                    }
-                }
-                if model.languageNeedsRestart {
-                    HStack {
-                        Label(tr("Restart the app so the menus change language too."), systemImage: "arrow.clockwise.circle")
-                            .font(.caption).foregroundStyle(.orange)
-                        Spacer()
-                        Button(tr("Restart now")) { model.restartApp() }.controlSize(.small)
-                    }
-                }
-            } header: {
-                Label(tr("Language"), systemImage: "globe")
-            }
-            appearance
+            LanguageSection(model: model)
+            AppearanceSection()
             TranscriptionModelsSection()
             MinutesEngineSection()
             UpdatesSection()
-            Section {
-                TextField(tr("Your name in transcripts"), text: $model.ownerName)
-                Text(verbatim: tr("Used as the label for your voice. Changing it affects meetings processed from now on."))
-                    .font(.caption).foregroundStyle(.secondary)
-            } header: {
-                Label(tr("General"), systemImage: "person.crop.circle")
-            }
-            Section {
-                MicrophonePicker(model: model)
-                Button(tr("Refresh devices")) { model.refreshDevices() }
-            } header: {
-                Label(tr("Microphone"), systemImage: "mic")
-            }
-            Section {
-                voicePrintStatus
-                switch model.voicePrintTask {
-                case .idle, .failed:
-                    Text(verbatim: tr("Read this paragraph aloud at a normal pace when you press the button:"))
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text(verbatim: passage).padding(8)
-                        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
-                    HStack {
-                        Button(model.voicePrint == nil ? tr("Record voice print") : tr("Record voice print again")) {
-                            model.recordVoicePrint()
-                        }
-                        .disabled(model.isRecording || model.isStopping)
-                        if model.voicePrint != nil {
-                            Button(tr("Remove voice print"), role: .destructive) { confirmRemove = true }
-                        }
-                    }
-                    if model.isRecording {
-                        Text(verbatim: tr("Stop the current recording before recording a voice print."))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    if case .failed(let message) = model.voicePrintTask {
-                        Text(verbatim: message).font(.caption).foregroundStyle(.red)
-                    }
-                case .recording:
-                    HStack {
-                        Image(systemName: "record.circle.fill").foregroundStyle(.red)
-                        Text(verbatim: trf("Recording... %d s left. Keep reading.", model.voicePrintRemaining))
-                        Spacer()
-                        Button(tr("Cancel")) { model.cancelVoicePrint() }
-                    }
-                    Text(verbatim: passage).padding(8)
-                        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
-                case .enrolling:
-                    HStack {
-                        ProgressView().controlSize(.small)
-                        Text(verbatim: tr("Creating the voice print..."))
-                    }
-                }
-                Text(verbatim: tr("With a voice print, only your voice is labelled with your name; other people near the microphone are labelled separately. Without one, everything the microphone hears is labelled as you."))
-                    .font(.caption).foregroundStyle(.secondary)
-            } header: {
-                Label(tr("Voice print"), systemImage: "waveform.badge.person.crop")
-            }
+            OwnerNameSection(model: model)
+            MicrophoneSection(model: model)
+            VoicePrintSection(model: model)
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .background(Theme.canvas)
-        .frame(width: 540, height: 720)
-        .confirmationDialog(tr("Remove the voice print?"), isPresented: $confirmRemove) {
-            Button(tr("Remove voice print"), role: .destructive) { model.removeVoicePrint() }
-            Button(tr("Cancel"), role: .cancel) {}
-        } message: {
-            Text(verbatim: tr("Only the voice print file is removed. Your meetings and recordings are not touched."))
+        .frame(minWidth: SettingsWindowSize.minSize.width, idealWidth: SettingsWindowSize.size.width, maxWidth: .infinity,
+               minHeight: SettingsWindowSize.minSize.height, idealHeight: SettingsWindowSize.size.height, maxHeight: .infinity)
+        .background(WindowConfigurator(
+            placement: .remembered(key: WindowFrameKeys.settings, firstTime: .centered(SettingsWindowSize.size)),
+            blendTitleBar: false, resizable: true, minSize: SettingsWindowSize.minSize))
+    }
+}
+
+/// Settings > Language: the interface language, with a restart prompt so the menus follow.
+struct LanguageSection: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Section {
+            Picker(tr("App language"), selection: $model.appLanguage) {
+                ForEach(AppLanguage.allCases) { language in
+                    Text(verbatim: language.displayName).tag(language)
+                }
+            }
+            if model.languageNeedsRestart {
+                HStack {
+                    Label(tr("Restart the app so the menus change language too."), systemImage: "arrow.clockwise.circle")
+                        .font(.caption).foregroundStyle(.orange)
+                    Spacer()
+                    Button(tr("Restart now")) { model.restartApp() }.controlSize(.small)
+                }
+            }
+        } header: {
+            Label(tr("Language"), systemImage: "globe")
         }
     }
+}
 
-    /// Settings > Appearance: the reading font (four styles, then every installed family) and the
-    /// text size, with a live preview of a transcript line.
-    private var appearance: some View {
+/// Settings > Appearance: the reading font (four styles, then every installed family) and the
+/// text size, with a live preview of a transcript line.
+struct AppearanceSection: View {
+    @AppStorage(ReadingStyle.fontKey) private var readingFont = ReadingStyle.defaultFont
+    @AppStorage(ReadingStyle.sizeKey) private var readingSize = ReadingStyle.defaultSize
+    private let families = ReadingStyle.installedFamilies
+
+    var body: some View {
         Section {
             Picker(tr("Font"), selection: $readingFont) {
                 Text(verbatim: tr("System")).tag("system")
@@ -149,6 +105,97 @@ struct SettingsView: View {
             .disabled(readingFont == ReadingStyle.defaultFont && readingSize == ReadingStyle.defaultSize)
         } header: {
             Label(tr("Appearance"), systemImage: "textformat")
+        }
+    }
+}
+
+/// Settings > General: the owner's name, the label of their voice in transcripts.
+struct OwnerNameSection: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Section {
+            TextField(tr("Your name in transcripts"), text: $model.ownerName)
+            Text(verbatim: tr("Used as the label for your voice. Changing it affects meetings processed from now on."))
+                .font(.caption).foregroundStyle(.secondary)
+        } header: {
+            Label(tr("General"), systemImage: "person.crop.circle")
+        }
+    }
+}
+
+/// Settings > Microphone: the input to record from, and a refresh for devices plugged in later.
+struct MicrophoneSection: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Section {
+            MicrophonePicker(model: model)
+            Button(tr("Refresh devices")) { model.refreshDevices() }
+        } header: {
+            Label(tr("Microphone"), systemImage: "mic")
+        }
+    }
+}
+
+/// Settings > Voice print: status, the passage to read, record again, remove (behind a confirmation).
+struct VoicePrintSection: View {
+    @ObservedObject var model: AppModel
+    @State private var confirmRemove = false
+
+    /// Spanish on purpose: the owner reads it aloud, and the voice print is made from Spanish speech.
+    private let passage = tr("voice print passage")
+
+    var body: some View {
+        Section {
+            voicePrintStatus
+            switch model.voicePrintTask {
+            case .idle, .failed:
+                Text(verbatim: tr("Read this paragraph aloud at a normal pace when you press the button:"))
+                    .font(.caption).foregroundStyle(.secondary)
+                Text(verbatim: passage).padding(8)
+                    .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+                HStack {
+                    Button(model.voicePrint == nil ? tr("Record voice print") : tr("Record voice print again")) {
+                        model.recordVoicePrint()
+                    }
+                    .disabled(model.isRecording || model.isStopping)
+                    if model.voicePrint != nil {
+                        Button(tr("Remove voice print"), role: .destructive) { confirmRemove = true }
+                    }
+                }
+                if model.isRecording {
+                    Text(verbatim: tr("Stop the current recording before recording a voice print."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if case .failed(let message) = model.voicePrintTask {
+                    Text(verbatim: message).font(.caption).foregroundStyle(.red)
+                }
+            case .recording:
+                HStack {
+                    Image(systemName: "record.circle.fill").foregroundStyle(.red)
+                    Text(verbatim: trf("Recording... %d s left. Keep reading.", model.voicePrintRemaining))
+                    Spacer()
+                    Button(tr("Cancel")) { model.cancelVoicePrint() }
+                }
+                Text(verbatim: passage).padding(8)
+                    .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+            case .enrolling:
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text(verbatim: tr("Creating the voice print..."))
+                }
+            }
+            Text(verbatim: tr("With a voice print, only your voice is labelled with your name; other people near the microphone are labelled separately. Without one, everything the microphone hears is labelled as you."))
+                .font(.caption).foregroundStyle(.secondary)
+        } header: {
+            Label(tr("Voice print"), systemImage: "person.wave.2")
+        }
+        .confirmationDialog(tr("Remove the voice print?"), isPresented: $confirmRemove) {
+            Button(tr("Remove voice print"), role: .destructive) { model.removeVoicePrint() }
+            Button(tr("Cancel"), role: .cancel) {}
+        } message: {
+            Text(verbatim: tr("Only the voice print file is removed. Your meetings and recordings are not touched."))
         }
     }
 

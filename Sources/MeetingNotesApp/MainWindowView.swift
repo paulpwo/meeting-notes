@@ -75,7 +75,8 @@ struct MainWindowView: View {
         }
         .frame(minWidth: 900, minHeight: 680)
         .environment(\.readingStyle, ReadingStyle(font: readingFont, size: readingSize))
-        .background(WindowConfigurator())
+        // Fills the screen the first time, then opens where and as big as the owner left it (S29).
+        .background(WindowConfigurator(placement: .remembered(key: WindowFrameKeys.main, firstTime: .fillScreen)))
         .alert(tr("Something went wrong"), isPresented: Binding(
             get: { model.errorMessage != nil && !model.isRecording },
             set: { if !$0 { model.errorMessage = nil } })) {
@@ -185,28 +186,5 @@ struct SessionRow: View {
         .animation(.easeOut(duration: 0.12), value: isSelected)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
-/// Styles the main window when it opens: it fills the screen (the owner does not want a small
-/// box in the middle), the title bar takes the window color instead of system grey, and the title
-/// text is hidden because the sidebar already says where you are.
-struct WindowConfigurator: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async { configure(view.window) }
-        return view
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {}
-
-    private func configure(_ window: NSWindow?) {
-        guard let window else { return }
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.backgroundColor = Theme.canvasNS
-        if let screen = window.screen ?? NSScreen.main {
-            window.setFrame(screen.visibleFrame, display: true, animate: false)
-        }
     }
 }

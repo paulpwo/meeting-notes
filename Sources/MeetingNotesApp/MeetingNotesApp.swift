@@ -66,5 +66,7 @@ struct MeetingNotesApp: App {
                 .environment(\.locale, model.appLanguage.locale)
                 .id(model.appLanguage)
         }
+        // Settings can be resized (S27); SettingsView sets its sizes.
+        .windowResizability(.contentMinSize)
     }
 }
