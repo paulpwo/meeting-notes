@@ -1,7 +1,7 @@
 // OnboardingView.swift
 //
 // The getting-started guide (S28). It opens by itself on the first launch and again from
-// Meeting Notes > Getting started guide… (right above Settings). It takes the screen's visible size
+// Meeting Notes > Getting started guide… (right above Settings). It opens centered at 1200 x 820
 // and walks through: what the app does and its language, how to record (the menu bar button, a
 // microphone test, system audio, the two permissions), the owner's name and voice print, the
 // transcription model download, the AI that writes the minutes, appearance and updates, what to do
@@ -14,6 +14,7 @@ import SwiftUI
 
 enum OnboardingWindow {
     static let id = "onboarding"
+    static let size = CGSize(width: 1200, height: 820)
 }
 
 /// Whether the guide was already seen. Finishing it, skipping it or closing its window counts as
@@ -29,7 +30,9 @@ enum OnboardingState {
         defaults.set(true, forKey: completedKey)
     }
 
-    /// The main window and the menu bar panel both ask when they appear; only the first one opens it.
+    /// Set when this launch asked for the guide (first launch or the menu item). The main window and
+    /// the menu bar panel both ask on appear; only the first opens it. A guide window that macOS or
+    /// SwiftUI reopened by itself after it was seen closes again (see OnboardingView.onAppear).
     @MainActor static var openedThisLaunch = false
 }
 
@@ -117,6 +120,7 @@ struct OnboardingCommand: View {
 
     var body: some View {
         Button(tr("Getting started guide…")) {
+            OnboardingState.openedThisLaunch = true
             openWindow(id: OnboardingWindow.id)
             NSApp.activate(ignoringOtherApps: true)
         }
@@ -159,12 +163,19 @@ struct OnboardingView: View {
         }
         .frame(minWidth: 960, minHeight: 640)
         .background(Theme.canvas)
-        // Takes the screen's visible size every time; closing the window counts as seen.
-        .background(WindowConfigurator(placement: .fillScreen, onClose: { OnboardingState.markCompleted() }))
+        // Centered at the size the owner liked; closing the window counts as seen.
+        .background(WindowConfigurator(placement: .centered(OnboardingWindow.size), blendTitleBar: false,
+                                       onClose: { OnboardingState.markCompleted() }))
         .onChange(of: step) { _, _ in
             // Leaving the recording step ends a running microphone test.
             model.stopMicPreview()
             transcription.refresh()
+        }
+        .onAppear {
+            // Nobody asked for it this launch and it was already seen: a window restored at launch.
+            if !OnboardingState.openedThisLaunch && !OnboardingState.shouldShowAtLaunch() {
+                dismissWindow(id: OnboardingWindow.id)
+            }
         }
         .onDisappear { model.stopMicPreview() }
     }

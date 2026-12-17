@@ -6,7 +6,7 @@
 // - Main window: fills the screen the first time. Once the owner moves or resizes it, that frame is
 //   saved, and every later opening (launch or "Open Meeting Notes") uses it (S29).
 // - Settings: opens larger than its content needs, can be resized, and remembers its frame (S27).
-// - Getting-started guide: fills the screen every time (S28).
+// - Getting-started guide: opens centered at 1200 x 820 every time (S28, as the owner asked).
 
 import AppKit
 import SwiftUI
@@ -45,6 +45,8 @@ enum WindowFrameRules {
 enum WindowPlacement {
     /// Fills the screen's visible area every time.
     case fillScreen
+    /// Opens centered at this size every time (never larger than the screen's visible area).
+    case centered(CGSize)
     /// Opens with the frame saved under `key`; the first time (or when the saved frame is off every
     /// screen) it opens as `firstTime` says. Moves and resizes by the owner are saved.
     case remembered(key: String, firstTime: FirstTime)
@@ -61,8 +63,10 @@ enum WindowFrameKeys {
     static let settings = "settingsWindowFrame"
 }
 
-/// Settings window sizes: opens at `size` (capped to the screen) and never smaller than `minSize`.
-enum SettingsWindowSize {
+/// The Settings window: a regular Window scene (SwiftUI's Settings scene keeps a fixed size on
+/// macOS 14), opened at `size` (capped to the screen) and never smaller than `minSize`.
+enum SettingsWindow {
+    static let id = "settings"
     static let size = CGSize(width: 780, height: 900)
     static let minSize = CGSize(width: 620, height: 520)
 }
@@ -78,18 +82,29 @@ struct WindowConfigurator: NSViewRepresentable {
     /// Called when the window closes (the guide counts a close as seen).
     var onClose: (() -> Void)?
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async { context.coordinator.attach(to: view.window, self) }
+    func makeNSView(context: Context) -> WindowAttachView {
+        let view = WindowAttachView()
+        let keeper = context.coordinator
+        view.onWindow = { window in keeper.attach(to: window, self) }
         return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        guard context.coordinator.window == nil else { return }
-        DispatchQueue.main.async { context.coordinator.attach(to: nsView.window, self) }
-    }
+    func updateNSView(_ nsView: WindowAttachView, context: Context) {}
 
     func makeCoordinator() -> WindowFrameKeeper { WindowFrameKeeper() }
+}
+
+/// Tells when it lands in a window. SwiftUI may add the view before the window exists, so asking for
+/// `view.window` right after creating it can miss the window; this waits for it instead. The call is
+/// deferred one turn so SwiftUI's own first sizing of the window is done and this frame wins.
+final class WindowAttachView: NSView {
+    var onWindow: ((NSWindow) -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        DispatchQueue.main.async { [weak self] in self?.onWindow?(window) }
+    }
 }
 
 /// Applies the placement to one window and, for a remembered window, saves the frame each time the
@@ -119,6 +134,8 @@ final class WindowFrameKeeper {
         switch config.placement {
         case .fillScreen:
             frame = visible
+        case .centered(let size):
+            frame = WindowFrameRules.centered(size, in: visible)
         case .remembered(let key, let firstTime):
             self.key = key
             let fallback: CGRect

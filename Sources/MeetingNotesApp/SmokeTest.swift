@@ -108,10 +108,10 @@ enum SmokeTest {
         checks.append(("a window left on a disconnected screen fills the screen again", WindowFrameRules.frame(saved: gone, screens: [screen], fallback: screen) == screen))
         checks.append(("a saved window frame survives storage", WindowFrameRules.decode(WindowFrameRules.encode(saved)) == saved))
         checks.append(("an unreadable saved frame is ignored", WindowFrameRules.decode("hola") == nil && WindowFrameRules.decode(nil) == nil))
-        let settings = WindowFrameRules.centered(SettingsWindowSize.size, in: screen)
+        let settings = WindowFrameRules.centered(SettingsWindow.size, in: screen)
         checks.append(("Settings opens wider and taller than before, centered", settings.width == 780 && settings.height == 900 && abs(settings.midX - screen.midX) <= 1))
         let small = CGRect(x: 0, y: 0, width: 1280, height: 700)
-        let capped = WindowFrameRules.centered(SettingsWindowSize.size, in: small)
+        let capped = WindowFrameRules.centered(SettingsWindow.size, in: small)
         checks.append(("Settings never opens taller than the screen", capped.height == 700 && capped.minY >= small.minY))
         let suite = "MeetingNotes.smoke." + UUID().uuidString
         if let defaults = UserDefaults(suiteName: suite) {

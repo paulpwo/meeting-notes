@@ -75,7 +75,7 @@ speakers, and lets you listen back with the transcript following the audio word 
    xattr -dr com.apple.quarantine /Applications/MeetingNotes.app
    ```
 
-4. Open the app. The first time, a **getting-started guide** fills the screen and walks you through
+4. Open the app. The first time, a **getting-started guide** walks you through
    recording, the microphone, your name and voice print, downloading a transcription model (Nemotron
    is recommended for Spanish), the AI for the minutes, the options and what to do after recording.
    Open it again any time from **Meeting Notes → Getting started guide…**, right above Settings.

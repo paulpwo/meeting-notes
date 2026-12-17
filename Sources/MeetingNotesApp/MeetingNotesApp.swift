@@ -49,6 +49,9 @@ struct MeetingNotesApp: App {
                 .id(model.appLanguage)
         } label: {
             Image(systemName: model.isRecording ? "record.circle.fill" : "waveform.circle")
+                // The menu bar icon is the one view every launch draws (a fresh install opens no
+                // window), so it is what opens the guide the first time (S28).
+                .opensGuideOnFirstLaunch()
         }
         .menuBarExtraStyle(.window)
 
@@ -60,8 +63,12 @@ struct MeetingNotesApp: App {
         .defaultSize(width: 1100, height: 780)
         .commands {
             CommandGroup(after: .appInfo) { CheckForUpdatesCommand(updater: updater) }
-            // "Guía de inicio…" right above Settings (S28).
-            CommandGroup(before: .appSettings) { OnboardingCommand() }
+            // "Guía de inicio…" (S28), then "Ajustes…" (⌘,), which opens the resizable Settings
+            // window below (S27).
+            CommandGroup(replacing: .appSettings) {
+                OnboardingCommand()
+                SettingsCommand()
+            }
         }
 
         // The getting-started guide: opens by itself on the first launch and from the app menu.
@@ -70,15 +77,17 @@ struct MeetingNotesApp: App {
                 .environment(\.locale, model.appLanguage.locale)
                 .id(model.appLanguage)
         }
-        .defaultSize(width: 1200, height: 820)
+        .defaultSize(width: OnboardingWindow.size.width, height: OnboardingWindow.size.height)
         .commandsRemoved()
 
-        Settings {
+        // Settings: a regular window so it can be resized (S27); SettingsView sets its sizes.
+        Window(tr("Meeting Notes Settings"), id: SettingsWindow.id) {
             SettingsView(model: model)
                 .environment(\.locale, model.appLanguage.locale)
                 .id(model.appLanguage)
         }
-        // Settings can be resized (S27); SettingsView sets its sizes.
+        .defaultSize(width: SettingsWindow.size.width, height: SettingsWindow.size.height)
         .windowResizability(.contentMinSize)
+        .commandsRemoved()
     }
 }

@@ -7,10 +7,25 @@
 // touches the meetings store.
 //
 // Each group is its own Section view so the getting-started guide shows the very same controls.
-// The window opens larger than its content needs, can be resized and remembers its frame (S27).
+// The window opens larger than its content needs, can be resized and remembers its frame (S27). It
+// is a regular Window scene opened by SettingsCommand: SwiftUI's Settings scene stays a fixed size.
 
+import AppKit
 import MeetingNotesCore
 import SwiftUI
+
+/// "Ajustes…" (⌘,) in the app menu, right after the getting-started guide.
+struct SettingsCommand: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button(tr("Settings…")) {
+            openWindow(id: SettingsWindow.id)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        .keyboardShortcut(",", modifiers: .command)
+    }
+}
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel
@@ -30,11 +45,11 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .background(Theme.canvas)
-        .frame(minWidth: SettingsWindowSize.minSize.width, idealWidth: SettingsWindowSize.size.width, maxWidth: .infinity,
-               minHeight: SettingsWindowSize.minSize.height, idealHeight: SettingsWindowSize.size.height, maxHeight: .infinity)
+        .frame(minWidth: SettingsWindow.minSize.width, idealWidth: SettingsWindow.size.width, maxWidth: .infinity,
+               minHeight: SettingsWindow.minSize.height, idealHeight: SettingsWindow.size.height, maxHeight: .infinity)
         .background(WindowConfigurator(
-            placement: .remembered(key: WindowFrameKeys.settings, firstTime: .centered(SettingsWindowSize.size)),
-            blendTitleBar: false, resizable: true, minSize: SettingsWindowSize.minSize))
+            placement: .remembered(key: WindowFrameKeys.settings, firstTime: .centered(SettingsWindow.size)),
+            blendTitleBar: false, resizable: true, minSize: SettingsWindow.minSize))
     }
 }
 
