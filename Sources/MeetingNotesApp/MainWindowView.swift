@@ -94,6 +94,8 @@ struct MainWindowView: View {
 /// heavy system highlight. Up and down arrows move the selection.
 struct SessionSidebar: View {
     @ObservedObject var model: AppModel
+    /// Clicking a meeting focuses the list, so the arrow keys keep working from there.
+    @FocusState private var focused: Bool
 
     var body: some View {
         let groups = DayGrouping.groups(model.sessions)
@@ -123,10 +125,17 @@ struct SessionSidebar: View {
                             .foregroundStyle(Theme.textMuted)
                             .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 4)
                         ForEach(group.sessions) { session in
-                            SessionRow(session: session, stage: model.stages[session.id],
-                                       isSelected: model.selectedSessionID == session.id)
-                                .id(session.id)
-                                .onTapGesture { model.selectedSessionID = session.id }
+                            // A button, so the whole card answers the click: title, time, status and gaps.
+                            Button {
+                                model.selectedSessionID = session.id
+                                focused = true
+                            } label: {
+                                SessionRow(session: session, stage: model.stages[session.id],
+                                           isSelected: model.selectedSessionID == session.id)
+                            }
+                            .buttonStyle(.plain)
+                            .focusable(false)
+                            .id(session.id)
                         }
                     }
                 }
@@ -139,6 +148,7 @@ struct SessionSidebar: View {
                 }
             }
             .focusable()
+            .focused($focused)
             .focusEffectDisabled()
             .onKeyPress(.downArrow) { move(1, in: ordered, proxy: proxy) }
             .onKeyPress(.upArrow) { move(-1, in: ordered, proxy: proxy) }
