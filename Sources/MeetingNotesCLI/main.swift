@@ -15,6 +15,8 @@ Commands:
       --mic <uid>                 Microphone UID (default: the system default input).
       --no-system                 Room mode: do not capture what the Mac plays.
       --seconds <n>               Stop after n seconds (also stops on Ctrl+C or end of stdin).
+  import <file>                   Create a session from an audio or video file (MP3, WAV, M4A, MP4, MOV...)
+                                  and print its id; run "process" on it next.
   process <session-id>            Transcribe a recorded session (writes transcript.json and .md).
       --owner-name <name>         Label for the owner (default "Yo").
       --voiceprint                Use the enrolled voice print to tell the owner from room voices.
@@ -140,6 +142,16 @@ func runRecord(_ args: Arguments) async {
         let finished = try await recorder.stop()
         print(jsonLine(["event": "stopped", "duration": finished.duration, "micStartOffset": finished.micStartOffset]))
         print(finished.id)
+    } catch {
+        fail(error.localizedDescription)
+    }
+}
+
+func runImport(_ args: Arguments) async {
+    guard let path = args.positional.first else { fail("import needs an audio or video file") }
+    do {
+        let session = try await MediaImporter.importFile(URL(fileURLWithPath: path), into: storeFrom(args))
+        print(session.id)
     } catch {
         fail(error.localizedDescription)
     }
@@ -289,6 +301,8 @@ do {
         runDevices(try Arguments(rest, valued: ["--store"], flagNames: []))
     case "record":
         await runRecord(try Arguments(rest, valued: ["--store", "--title", "--mic", "--seconds"], flagNames: ["--no-system"]))
+    case "import":
+        await runImport(try Arguments(rest, valued: ["--store"], flagNames: []))
     case "process":
         await runProcess(try Arguments(rest, valued: ["--store", "--owner-name", "--folder", "--voiceprint-file", "--asr"], flagNames: ["--voiceprint"]))
     case "models":

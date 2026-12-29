@@ -82,7 +82,7 @@
 "Today" = "Today";
 "Yesterday" = "Yesterday";
 "No meetings yet" = "No meetings yet";
-"Press the record button in the menu bar to start your first meeting." = "Press the record button in the menu bar to start your first meeting.";
+"Press the record button in the menu bar to start your first meeting, or import an audio or video file." = "Press the record button in the menu bar to start your first meeting, or import an audio or video file.";
 "Pick a meeting" = "Pick a meeting";
 "Its transcript, minutes and decisions map will show up here." = "Its transcript, minutes and decisions map will show up here.";
 "Saving..." = "Saving...";
@@ -305,3 +305,18 @@
 "Set up" = "Set up";
 "Settings…" = "Settings…";
 "Meeting Notes Settings" = "Meeting Notes Settings";
+
+/* Import from a file */
+"Import audio or video" = "Import audio or video";
+"Import audio or video…" = "Import audio or video…";
+"Importing %@" = "Importing %@";
+"Transcribes an MP3, WAV, M4A or video file as a new meeting. You can also drop files on this window." = "Transcribes an MP3, WAV, M4A or video file as a new meeting. You can also drop files on this window.";
+"Choose an audio or video file to transcribe it as a new meeting." = "Choose an audio or video file to transcribe it as a new meeting.";
+"Transcribe" = "Transcribe";
+"Drop to transcribe" = "Drop to transcribe";
+"Each audio or video file becomes a new meeting." = "Each audio or video file becomes a new meeting.";
+"Imported from this file" = "Imported from this file";
+"Waiting for the previous meeting" = "Waiting for the previous meeting";
+"%@ could not be read. Use MP3, WAV, M4A, MP4 or MOV." = "%@ could not be read. Use MP3, WAV, M4A, MP4 or MOV.";
+"%@ has no audio to transcribe." = "%@ has no audio to transcribe.";
+"Could not import the file: %@" = "Could not import the file: %@";

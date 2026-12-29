@@ -41,8 +41,10 @@ public final class SessionStore: @unchecked Sendable {
 
     // MARK: Create, save, load
 
-    /// Creates the folder and session.json of a new recording session starting now.
-    public func create(title: String?) throws -> MeetingSession {
+    /// Creates the folder and session.json of a new session starting now: a recording by default, or
+    /// one that already has its audio (an imported file) with its status, duration and source.
+    public func create(title: String?, status: SessionStatus = .recording, duration: TimeInterval = 0,
+                       sourceFileName: String? = nil) throws -> MeetingSession {
         let started = now()
         let base = Self.idFormatter.string(from: started)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -60,7 +62,8 @@ public final class SessionStore: @unchecked Sendable {
         }
         let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = (trimmed?.isEmpty == false) ? trimmed! : "Meeting \(Self.titleFormatter.string(from: started))"
-        let session = MeetingSession(id: id, title: name, startedAt: started)
+        let session = MeetingSession(id: id, title: name, startedAt: started, duration: duration, status: status,
+                                     sourceFileName: sourceFileName)
         try save(session)
         return session
     }

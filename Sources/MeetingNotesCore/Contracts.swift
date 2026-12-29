@@ -112,10 +112,13 @@ public struct MeetingSession: Identifiable, Codable, Hashable, Sendable {
     /// Display names the owner gave to labels ("Persona 1" -> "Santi").
     public var speakerNames: [String: String]
     public var errorMessage: String?
+    /// Name of the audio or video file the session was imported from; nil for a live recording.
+    public var sourceFileName: String?
 
     public init(id: String, title: String, startedAt: Date, duration: TimeInterval = 0,
                 status: SessionStatus = .recording, micDeviceName: String? = nil,
-                micStartOffset: Double = 0, speakerNames: [String: String] = [:], errorMessage: String? = nil) {
+                micStartOffset: Double = 0, speakerNames: [String: String] = [:], errorMessage: String? = nil,
+                sourceFileName: String? = nil) {
         self.id = id
         self.title = title
         self.startedAt = startedAt
@@ -125,6 +128,7 @@ public struct MeetingSession: Identifiable, Codable, Hashable, Sendable {
         self.micStartOffset = micStartOffset
         self.speakerNames = speakerNames
         self.errorMessage = errorMessage
+        self.sourceFileName = sourceFileName
     }
 }
 
@@ -204,6 +208,8 @@ public struct SpeakerLabels: Sendable, Equatable {
 // MARK: - Processing
 
 public enum ProcessingStage: String, Sendable, CaseIterable {
+    /// Waiting for another session to finish; set by the app, never reported by the processor.
+    case queued
     case loading, removingEcho, transcribingMic, transcribingSystem, diarizingSystem, diarizingMic, merging, done
 }
 

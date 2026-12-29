@@ -29,6 +29,9 @@ speakers, and lets you listen back with the transcript following the audio word 
 
 - **Two-channel capture**: your microphone plus the Mac's output (other call participants). Turn system
   audio off for in-person meetings. Pick any input: built-in, USB, Bluetooth or virtual.
+- **Import a file**: turn an MP3, WAV, M4A or a video (MP4, MOV) into a new meeting, transcribed like a
+  recording. Use **Import audio or video** in the sidebar or the menu bar, ⌘O, or drop the files on the
+  window. Also reads FLAC, AIFF and OGG/Opus voice notes; MKV and WebM are not supported.
 - **On-device transcription**: Nemotron Streaming Multilingual 0.6b with a Spanish hint (no English
   words slipping into Spanish meetings) or Parakeet TDT v3. Download, delete and switch models in
   Settings.
@@ -145,6 +148,7 @@ microphone permission between builds) and ad hoc otherwise. `SIGN_IDENTITY`, `AP
 ```
 swift run meeting-notes-cli devices
 swift run meeting-notes-cli record --seconds 30
+swift run meeting-notes-cli import interview.mp3
 swift run meeting-notes-cli process <session-id> [--asr nemotron|parakeet]
 swift run meeting-notes-cli models [download|delete|use <engine>]
 swift run meeting-notes-cli enroll voice.wav

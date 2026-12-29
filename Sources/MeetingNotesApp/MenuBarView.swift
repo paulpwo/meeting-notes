@@ -177,6 +177,14 @@ struct MenuBarView: View {
             }
 
             Divider()
+            Button {
+                openWindow(id: "main")
+                NSApp.activate(ignoringOtherApps: true)
+                model.chooseFilesToImport()
+            } label: {
+                Label(tr("Import audio or video"), systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
+            }
+            .disabled(model.currentImport != nil)
             HStack {
                 Button {
                     openWindow(id: "main")

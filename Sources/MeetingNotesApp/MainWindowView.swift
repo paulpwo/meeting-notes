@@ -78,6 +78,7 @@ struct MainWindowView: View {
         // Fills the screen the first time, then opens where and as big as the owner left it (S29).
         .background(WindowConfigurator(placement: .remembered(key: WindowFrameKeys.main, firstTime: .fillScreen)))
         .opensGuideOnFirstLaunch()
+        .modifier(MediaDropTarget(model: model))
         .alert(tr("Something went wrong"), isPresented: Binding(
             get: { model.errorMessage != nil && !model.isRecording },
             set: { if !$0 { model.errorMessage = nil } })) {
@@ -113,6 +114,9 @@ struct SessionSidebar: View {
                     }
                     .padding(.horizontal, 10).padding(.bottom, 10)
 
+                    ImportControl(model: model)
+                        .padding(.horizontal, 10).padding(.bottom, 4)
+
                     ForEach(groups) { group in
                         Text(verbatim: DayGrouping.title(for: group.day).uppercased())
                             .font(.system(size: 10.5, weight: .semibold)).tracking(0.7)
@@ -131,7 +135,7 @@ struct SessionSidebar: View {
             .overlay {
                 if model.sessions.isEmpty {
                     EmptyStateView(symbol: "mic.circle", title: tr("No meetings yet"),
-                                   message: tr("Press the record button in the menu bar to start your first meeting."))
+                                   message: tr("Press the record button in the menu bar to start your first meeting, or import an audio or video file."))
                 }
             }
             .focusable()
@@ -149,6 +153,53 @@ struct SessionSidebar: View {
         model.selectedSessionID = ordered[next].id
         withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(ordered[next].id) }
         return .handled
+    }
+}
+
+/// The sidebar button that transcribes a file as a new meeting, or the file being imported.
+private struct ImportControl: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        if let current = model.currentImport {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(verbatim: trf("Importing %@", current.name))
+                    .font(.caption).foregroundStyle(Theme.textMuted)
+                    .lineLimit(1).truncationMode(.middle)
+                ProgressView(value: current.fraction).tint(Theme.accent)
+            }
+            .padding(.vertical, 4)
+        } else {
+            Button { model.chooseFilesToImport() } label: {
+                Label(tr("Import audio or video"), systemImage: "square.and.arrow.down")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(SoftButtonStyle())
+            .help(tr("Transcribes an MP3, WAV, M4A or video file as a new meeting. You can also drop files on this window."))
+        }
+    }
+}
+
+/// Lets the owner drop audio and video files anywhere on the main window to import them.
+private struct MediaDropTarget: ViewModifier {
+    @ObservedObject var model: AppModel
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .dropDestination(for: URL.self) { urls, _ in
+                let files = urls.filter(\.isFileURL)
+                model.importFiles(files)
+                return !files.isEmpty
+            } isTargeted: { targeted = $0 }
+            .overlay {
+                if targeted {
+                    EmptyStateView(symbol: "square.and.arrow.down", title: tr("Drop to transcribe"),
+                                   message: tr("Each audio or video file becomes a new meeting."))
+                        .background(.regularMaterial)
+                        .allowsHitTesting(false)
+                }
+            }
     }
 }
 

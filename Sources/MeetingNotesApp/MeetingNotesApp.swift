@@ -37,6 +37,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// "Importar audio o video…" (⌘O) in the File menu.
+private struct ImportCommand: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button(tr("Import audio or video…")) {
+            openWindow(id: "main")
+            model.chooseFilesToImport()
+        }
+        .keyboardShortcut("o")
+    }
+}
+
 struct MeetingNotesApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel()
@@ -69,6 +83,7 @@ struct MeetingNotesApp: App {
                 OnboardingCommand()
                 SettingsCommand()
             }
+            CommandGroup(replacing: .newItem) { ImportCommand(model: model) }
         }
 
         // The getting-started guide: opens by itself on the first launch and from the app menu.

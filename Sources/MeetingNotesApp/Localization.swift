@@ -126,6 +126,7 @@ extension SessionStatus {
 extension ProcessingStage {
     var displayName: String {
         switch self {
+        case .queued: return tr("Waiting for the previous meeting")
         case .loading: return tr("Loading models")
         case .removingEcho: return tr("Removing echo")
         case .transcribingMic: return tr("Transcribing microphone")

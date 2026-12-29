@@ -152,6 +152,10 @@ struct SessionDetailView: View {
                     icon: { Image(systemName: "calendar") }
                 Label(clockString(session.duration), systemImage: "clock")
                 if let mic = session.micDeviceName { Label(mic, systemImage: "mic") }
+                if let source = session.sourceFileName {
+                    Label(source, systemImage: "doc").lineLimit(1).truncationMode(.middle)
+                        .help(tr("Imported from this file"))
+                }
             }
             .font(.callout).foregroundStyle(.secondary)
 

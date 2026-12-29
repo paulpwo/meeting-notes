@@ -8,6 +8,13 @@
 import AppKit
 import Foundation
 import MeetingNotesCore
+import UniformTypeIdentifiers
+
+/// The audio or video file being turned into a session right now.
+struct FileImport: Equatable {
+    let name: String
+    var fraction: Double = 0
+}
 
 /// Progress of the voice print enrolment flow in Settings.
 enum VoicePrintTask: Equatable {
@@ -69,6 +76,12 @@ final class AppModel: ObservableObject {
     /// Bumped whenever a session's files change, so open views reload them.
     @Published private(set) var contentRevision = 0
     @Published private(set) var generatingMinutes: Set<String> = []
+    /// The latest processing run; the next one waits for it (see process).
+    private var lastProcessing: Task<Void, Never>?
+
+    // MARK: File import
+    @Published private(set) var currentImport: FileImport?
+    private var pendingImports: [URL] = []
 
     // MARK: Voice print
     @Published private(set) var voicePrint: VoicePrint?
@@ -328,15 +341,19 @@ final class AppModel: ObservableObject {
         )
     }
 
-    /// Processes (or re-processes) a session. Only derived files are rewritten by the core.
+    /// Processes (or re-processes) a session. Only derived files are rewritten by the core. Runs go
+    /// one at a time: they share the loaded speech model, whose streaming state two runs would mix.
     func process(_ session: MeetingSession) {
         guard canProcess(session) else { return }
         let id = session.id
-        stages[id] = .loading
+        let previous = lastProcessing
+        stages[id] = stages.isEmpty ? .loading : .queued
         processingErrors[id] = nil
         let options = processingOptions()
         let processor = processor
-        Task {
+        lastProcessing = Task {
+            await previous?.value
+            stages[id] = .loading
             do {
                 _ = try await processor.process(session, options: options) { stage in
                     Task { @MainActor [weak self] in
@@ -349,6 +366,47 @@ final class AppModel: ObservableObject {
             stages[id] = nil
             refreshSessions()
             contentRevision += 1
+        }
+    }
+
+    // MARK: File import
+
+    /// Asks for one or more audio or video files and imports them.
+    func chooseFilesToImport() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio, .audiovisualContent]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.message = tr("Choose an audio or video file to transcribe it as a new meeting.")
+        panel.prompt = tr("Transcribe")
+        guard panel.runModal() == .OK else { return }
+        importFiles(panel.urls)
+    }
+
+    /// Creates one session per file, in order, and processes each. A file that cannot be imported is
+    /// reported and does not stop the others.
+    func importFiles(_ urls: [URL]) {
+        pendingImports += urls
+        guard currentImport == nil, let first = pendingImports.first else { return }
+        currentImport = FileImport(name: first.lastPathComponent)
+        Task {
+            var problems: [String] = []
+            while !pendingImports.isEmpty {
+                let url = pendingImports.removeFirst()
+                currentImport = FileImport(name: url.lastPathComponent)
+                do {
+                    let session = try await MediaImporter.importFile(url, into: store) { fraction in
+                        Task { @MainActor [weak self] in self?.currentImport?.fraction = fraction }
+                    }
+                    refreshSessions()
+                    selectedSessionID = session.id
+                    process(session)
+                } catch {
+                    problems.append(Self.importMessage(error))
+                }
+            }
+            currentImport = nil
+            if !problems.isEmpty { errorMessage = problems.joined(separator: "\n") }
         }
     }
 
@@ -512,6 +570,15 @@ final class AppModel: ObservableObject {
 }
 
 extension AppModel {
+    /// The import error the owner reads.
+    static func importMessage(_ error: Error) -> String {
+        switch error as? MediaImportError {
+        case .unreadable(let name)?: return trf("%@ could not be read. Use MP3, WAV, M4A, MP4 or MOV.", name)
+        case .noAudio(let name)?: return trf("%@ has no audio to transcribe.", name)
+        case nil: return trf("Could not import the file: %@", error.localizedDescription)
+        }
+    }
+
     /// The processing error the owner reads: a missing or busy model points to Settings.
     static func processingMessage(_ error: Error) -> String {
         switch error as? MeetingNotesError {

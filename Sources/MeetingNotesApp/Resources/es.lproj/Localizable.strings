@@ -82,7 +82,7 @@
 "Today" = "Hoy";
 "Yesterday" = "Ayer";
 "No meetings yet" = "Aún no hay reuniones";
-"Press the record button in the menu bar to start your first meeting." = "Pulsa el botón de grabar en la barra de menús para empezar tu primera reunión.";
+"Press the record button in the menu bar to start your first meeting, or import an audio or video file." = "Pulsa el botón de grabar en la barra de menús para empezar tu primera reunión, o importa un archivo de audio o video.";
 "Pick a meeting" = "Elige una reunión";
 "Its transcript, minutes and decisions map will show up here." = "Aquí verás su transcripción, su minuta y su mapa de decisiones.";
 "Saving..." = "Guardando...";
@@ -305,3 +305,18 @@
 "Set up" = "Configurar";
 "Settings…" = "Ajustes…";
 "Meeting Notes Settings" = "Ajustes de Meeting Notes";
+
+/* Import from a file */
+"Import audio or video" = "Importar audio o video";
+"Import audio or video…" = "Importar audio o video…";
+"Importing %@" = "Importando %@";
+"Transcribes an MP3, WAV, M4A or video file as a new meeting. You can also drop files on this window." = "Transcribe un archivo MP3, WAV, M4A o de video como una reunión nueva. También puedes soltar archivos en esta ventana.";
+"Choose an audio or video file to transcribe it as a new meeting." = "Elige un archivo de audio o video para transcribirlo como una reunión nueva.";
+"Transcribe" = "Transcribir";
+"Drop to transcribe" = "Suelta para transcribir";
+"Each audio or video file becomes a new meeting." = "Cada archivo de audio o video se convierte en una reunión nueva.";
+"Imported from this file" = "Importada de este archivo";
+"Waiting for the previous meeting" = "Esperando a la reunión anterior";
+"%@ could not be read. Use MP3, WAV, M4A, MP4 or MOV." = "No se pudo leer %@. Usa MP3, WAV, M4A, MP4 o MOV.";
+"%@ has no audio to transcribe." = "%@ no tiene audio para transcribir.";
+"Could not import the file: %@" = "No se pudo importar el archivo: %@";
